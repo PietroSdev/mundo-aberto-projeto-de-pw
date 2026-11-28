@@ -1,9 +1,42 @@
 // ---------- FUNÇÕES ----------
+function obterProximoDestino() {
+    const raw = new URLSearchParams(window.location.search).get('next');
+    if (!raw) return new URL('index.html', window.location.href).href;
+    try {
+        const target = new URL(raw, window.location.href);
+        if (target.origin !== window.location.origin || /\/(login|cadastro)\.html$/i.test(target.pathname)) {
+            return new URL('index.html', window.location.href).href;
+        }
+        return target.href;
+    } catch {
+        return new URL('index.html', window.location.href).href;
+    }
+}
+
+function obterURLDeRetornoComCallback() {
+    const callback = new URL('index.html', window.location.href);
+    const target = obterProximoDestino();
+    if (target !== callback.href) callback.searchParams.set('next', target);
+    return callback.href;
+}
+
+function propagarDestinoDeConta() {
+    const next = new URLSearchParams(window.location.search).get('next');
+    if (!next) return;
+    document.querySelectorAll('a[href="login.html"], a[href="cadastro.html"]').forEach(link => {
+        const page = link.getAttribute('href');
+        link.href = `${page}?next=${encodeURIComponent(next)}`;
+    });
+}
+
+propagarDestinoDeConta();
+
 async function cadastrarUsuario(nome, email, senha) {
     const { data, error } = await supabaseClient.auth.signUp({
         email: email,
         password: senha,
         options: {
+            emailRedirectTo: obterURLDeRetornoComCallback(),
             data: {
                 nome: nome,
                 full_name: nome,
@@ -31,7 +64,7 @@ async function entrarComGoogle() {
     const { error } = await supabaseClient.auth.signInWithOAuth({
         provider: 'google',
         options: {
-            redirectTo: new URL('index.html', window.location.href).href
+            redirectTo: obterURLDeRetornoComCallback()
         }
     });
 
@@ -41,6 +74,42 @@ async function entrarComGoogle() {
 async function sairDaConta() {
     await supabaseClient.auth.signOut();
     window.location.href = 'login.html';
+}
+
+function abrirDialogDesativacao() {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'account-deactivate-dialog';
+    dialog.innerHTML = '<form class="account-deactivate-card"><button class="account-dialog-close" type="button" aria-label="Fechar">×</button><p class="eyebrow dark">CONTA</p><h2>Desativar sua conta?</h2><p>Essa ação é permanente: encerra o acesso e remove a conta de autenticação. Seus favoritos também serão apagados. Para confirmar, digite <strong>DESATIVAR</strong>.</p><label>Confirmação<input name="confirmation" autocomplete="off" required></label><p class="account-deactivate-message" aria-live="polite"></p><div class="account-deactivate-actions"><button class="btn-outline" type="button" data-keep-account>Manter conta</button><button class="btn-dark" type="submit" disabled>Desativar conta</button></div><small>A operação depende da função segura de desativação publicada no projeto Supabase.</small></form></dialog>';
+    document.body.append(dialog);
+    dialog.showModal();
+    const input = dialog.querySelector('[name="confirmation"]');
+    const submit = dialog.querySelector('[type="submit"]');
+    const updateButton = () => { submit.disabled = input.value.trim() !== 'DESATIVAR'; };
+    input.addEventListener('input', updateButton);
+    dialog.querySelector('[data-keep-account]').addEventListener('click', () => dialog.close());
+    dialog.querySelector('.account-dialog-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.querySelector('form').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (input.value.trim() !== 'DESATIVAR') return;
+        submit.disabled = true;
+        dialog.querySelector('.account-deactivate-message').textContent = 'Encerrando a conta...';
+        try {
+            const { data: { user }, error: sessionError } = await supabaseClient.auth.getUser();
+            if (sessionError || !user) throw new Error('Entre novamente antes de continuar.');
+            const { error } = await supabaseClient.functions.invoke('deactivate-account', { body: { confirm: 'DESATIVAR' } });
+            if (error) throw error;
+            try {
+                const plans = JSON.parse(localStorage.getItem('mundoAberto.pacotesSalvos') || '[]');
+                localStorage.setItem('mundoAberto.pacotesSalvos', JSON.stringify(Array.isArray(plans) ? plans.filter(plan => plan.accountId !== user.id) : []));
+            } catch { /* A conta foi encerrada; armazenamento local indisponível não desfaz isso. */ }
+            try { await supabaseClient.auth.signOut({ scope: 'global' }); } catch { /* Conta já encerrada no servidor. */ }
+            window.location.href = 'login.html?conta=desativada';
+        } catch (error) {
+            dialog.querySelector('.account-deactivate-message').textContent = error.message || 'Não foi possível desativar agora. Confira se a função está publicada no Supabase.';
+            submit.disabled = false;
+        }
+    });
 }
 
 // Use em páginas que exigem login (ex.: roteiro.html, favoritos.html)
@@ -86,7 +155,7 @@ if (registerForm) {
 
             message.textContent = 'Conta criada com sucesso! Redirecionando...';
             setTimeout(() => {
-                window.location.href = 'index.html';
+                window.location.href = obterProximoDestino();
             }, 1200);
 
         } catch (error) {
@@ -99,6 +168,10 @@ if (registerForm) {
 
 // ---------- LOGIN ----------
 const loginForm = document.getElementById('login-form');
+
+if (loginForm && new URLSearchParams(window.location.search).get('conta') === 'desativada') {
+    document.getElementById('login-message').textContent = 'A conta foi encerrada. Você já pode fechar esta página.';
+}
 
 if (loginForm) {
     loginForm.addEventListener('submit', async (event) => {
@@ -115,7 +188,7 @@ if (loginForm) {
 
         try {
             await entrarUsuario(email, password);
-            window.location.href = 'index.html';
+            window.location.href = obterProximoDestino();
         } catch (error) {
             message.textContent = 'E-mail ou senha incorretos.';
         } finally {
@@ -155,6 +228,7 @@ function atualizarNavbar(session) {
     link.classList.add('nav-login'); // garante que será achado de novo depois
 
     const registerLink = nav.querySelector('a.nav-register, a[href="cadastro.html"]');
+    let deactivateLink = nav.querySelector('a.nav-deactivate');
 
     if (session) {
         link.textContent = 'Sair';
@@ -170,12 +244,22 @@ function atualizarNavbar(session) {
             }
         };
         if (registerLink) registerLink.hidden = true;
+        if (!deactivateLink) {
+            deactivateLink = document.createElement('a');
+            deactivateLink.className = 'nav-deactivate';
+            link.insertAdjacentElement('afterend', deactivateLink);
+        }
+        deactivateLink.href = '#';
+        deactivateLink.textContent = 'Desativar conta';
+        deactivateLink.setAttribute('aria-label', 'Desativar sua conta');
+        deactivateLink.onclick = event => { event.preventDefault(); abrirDialogDesativacao(); };
     } else {
         link.textContent = 'Entrar';
         link.href = 'login.html';
         link.onclick = null;
         link.setAttribute('aria-label', 'Entrar na conta');
         if (registerLink) registerLink.hidden = false;
+        deactivateLink?.remove();
     }
 }
 
@@ -184,6 +268,11 @@ async function verificarSessao() {
         const { data, error } = await supabaseClient.auth.getSession();
         if (error) throw error;
         atualizarNavbar(data.session);
+        const next = new URLSearchParams(window.location.search).get('next');
+        if (data.session && next) {
+            const target = obterProximoDestino();
+            if (target !== window.location.href) window.location.replace(target);
+        }
         return data.session;
     } catch {
         atualizarNavbar(null);

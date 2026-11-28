@@ -7,7 +7,7 @@
 (() => {
   'use strict';
 
-  const STORAGE = { itinerary: 'mundoAberto.roteiro', packagePlans: 'mundoAberto.pacotesSalvos' };
+  const STORAGE = { itinerary: 'mundoAberto.roteiro', packagePlans: 'mundoAberto.pacotesSalvos', comparisonPackages: 'mundoAberto.pacotesComparados' };
   let catalog = [];
   let packages = [];
   let comparisonSelection = [];
@@ -16,6 +16,7 @@
   let toastTimer = null;
   let favoritesCache = []; // lista de favoritos: Supabase se logado; só em memória se visitante (nada vai ao localStorage)
   let favoritesRemote = false; // true = usuário logado (favoritos na conta)
+  let authenticatedUserId = null;
 
   function readList(key) {
     try {
@@ -37,6 +38,7 @@
     try {
       const result = await supabaseClient.auth.getSession();
       session = result.data?.session || null;
+      authenticatedUserId = session?.user?.id || null;
     } catch (error) {
       console.error('Viagem no seu bolso: não foi possível verificar a sessão', error);
     }
@@ -72,6 +74,20 @@
     const fallbackGrid = !root ? document.querySelector('[data-favorites-only]') : null;
     root = root || fallbackGrid;
     if (!root) return;
+    if (!favoritesRemote) {
+      root.replaceChildren();
+      const empty = document.getElementById('empty-state');
+      if (empty) {
+        empty.hidden = false;
+        empty.querySelector('h2').textContent = 'Entre para acessar seus pacotes favoritos';
+        empty.querySelector('p').textContent = 'Assim, seus favoritos ficam salvos na sua conta e aparecem quando você voltar.';
+        const action = empty.querySelector('a');
+        if (action) { action.href = loginHref('favoritos.html'); action.textContent = 'Entrar para ver favoritos ↗'; }
+      }
+      const label = document.getElementById('results-count');
+      if (label) label.textContent = 'Faça login para consultar sua lista de pacotes favoritos.';
+      return;
+    }
     const favorites = getFavorites();
     const items = packages.filter(pack => favorites.includes(packageKey(pack)) && catalog.some(d => d.slug === pack.destino));
     if (fallbackGrid) { // página antiga de favoritos (grade de destinos): mostra os pacotes no lugar
@@ -109,6 +125,46 @@
     if (!cleaned) return null;
     const amount = Number(cleaned);
     return Number.isFinite(amount) && amount >= 0 ? amount : null;
+  }
+  function dateAfter(start, offset) {
+    const date = new Date(`${start}T12:00:00`);
+    date.setDate(date.getDate() + offset);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }
+  function packageDayCount(pack) {
+    return Math.max(1, Number(String(pack?.duracao || '').match(/\d+/)?.[0]) || 1);
+  }
+  function packageDates(startDate, days) {
+    return Array.from({ length: Math.max(1, days) }, (_, index) => dateAfter(startDate, index));
+  }
+  function getDateConflict(startDate, days, plans = readPackagePlans()) {
+    if (!startDate) return null;
+    const requested = new Set(packageDates(startDate, days));
+    return plans.find(plan => plan.demoPayment?.status === 'simulado' && !plan.cancellation && (!plan.accountId || !authenticatedUserId || plan.accountId === authenticatedUserId) && (plan.schedule || []).some(day => requested.has(day.date))) || null;
+  }
+  async function getAccountSession() {
+    if (typeof supabaseClient === 'undefined') return null;
+    try {
+      const { data, error } = await supabaseClient.auth.getSession();
+      if (error) return null;
+      authenticatedUserId = data?.session?.user?.id || null;
+      return data?.session || null;
+    } catch { return null; }
+  }
+  function loginHref(nextPath) {
+    return `login.html?next=${encodeURIComponent(nextPath)}`;
+  }
+  function selectedComparisonPackages() {
+    comparisonSelection = readList(STORAGE.comparisonPackages).filter(key => packages.some(pack => packageKey(pack) === key)).slice(-3);
+    return comparisonSelection.map(key => packages.find(pack => packageKey(pack) === key)).filter(Boolean);
+  }
+  function syncPackageComparison(root) {
+    const selected = selectedComparisonPackages();
+    root.querySelectorAll('[data-compare-package]').forEach(input => {
+      input.checked = comparisonSelection.includes(input.value);
+      input.disabled = comparisonSelection.length >= 3 && !input.checked;
+    });
+    renderPackageComparison(root.querySelector('#package-comparison'), selected);
   }
   function formatBudgetInput(input) {
     const raw = input.value.replace(/[^\d,]/g, '');
@@ -403,11 +459,14 @@
   function renderDestinationPackages(root, d, available, budget) {
     document.title = `Pacotes em ${d.nome} — Viagem no seu bolso`;
     const back = 'destinos.html?orcamento=' + encodeURIComponent(budget);
-    comparisonSelection = [];
-    const cards = available.map(pack => `<article class="package-card"><img src="${html(pack.imagem || d.imagem)}" alt="Paisagem de ${html(d.nome)}" loading="lazy"><div class="package-card-body"><span class="package-duration">${html(pack.duracao)}</span><h3>${html(pack.nome)}</h3><p>${html(pack.subtitulo)}</p><ul class="package-highlights">${(pack.beneficios || []).slice(0, 3).map(item => `<li>${html(item)}</li>`).join('')}</ul><strong>${html(formatPrice(pack.preco, 'BRL'))} <small>/ pessoa</small></strong><label class="compare-check"><input type="checkbox" value="${html(pack.id)}" data-compare-package> Comparar pacote</label><div class="package-actions"><a class="btn-dark" href="destino.html?slug=${encodeURIComponent(d.slug)}&pacote=${encodeURIComponent(pack.id)}&orcamento=${encodeURIComponent(budget)}">Ver detalhes ↗</a>${packageHeart(pack, getFavorites())}</div></div></article>`).join('');
-    root.innerHTML = `<section class="detail-hero"><img src="${html(d.imagem)}" alt="Paisagem de ${html(d.nome)}"><div class="detail-shade"></div><div class="detail-hero-content"><a class="back-link" href="${back}">← Destinos no meu orçamento</a><p class="eyebrow"><span></span>PACOTES DEMONSTRATIVOS · ${html(d.pais.toUpperCase())}</p><h1>${html(d.nome)}</h1><p>Opções por pessoa até ${html(formatPrice(budget, 'BRL'))}. Compare o que está incluído em cada viagem.</p></div></section><section class="section package-section"><div class="section-heading"><div><p class="eyebrow dark">SUA PRÓXIMA VIAGEM</p><h2>${available.length ? 'Pacotes disponíveis' : 'Nenhum pacote nesta faixa'}</h2></div><span class="package-disclaimer">Valores fictícios para demonstração</span></div>${available.length ? `<div class="package-grid">${cards}</div><div id="package-comparison" class="package-comparison"></div>` : '<p class="package-empty">Aumente o orçamento na busca para ver mais opções.</p>'}</section>`;
-    const comparisonRoot = document.getElementById('package-comparison');
-    renderPackageComparison(comparisonRoot, []);
+    comparisonSelection = readList(STORAGE.comparisonPackages).filter(key => packages.some(pack => packageKey(pack) === key)).slice(-3);
+    const cardFor = pack => `<article class="package-card"><img src="${html(pack.imagem || d.imagem)}" alt="Paisagem de ${html(d.nome)}" loading="lazy"><div class="package-card-body"><span class="package-duration">${html(pack.duracao)}</span><h3>${html(pack.nome)}</h3><p>${html(pack.subtitulo)}</p><ul class="package-highlights">${(pack.beneficios || []).slice(0, 3).map(item => `<li>${html(item)}</li>`).join('')}</ul><strong>${html(formatPrice(pack.preco, 'BRL'))} <small>/ pessoa</small></strong><label class="compare-check"><input type="checkbox" value="${html(packageKey(pack))}" data-compare-package ${comparisonSelection.includes(packageKey(pack)) ? 'checked' : ''} ${comparisonSelection.length >= 3 && !comparisonSelection.includes(packageKey(pack)) ? 'disabled' : ''}> Comparar pacote</label><div class="package-actions"><a class="btn-dark" href="destino.html?slug=${encodeURIComponent(d.slug)}&pacote=${encodeURIComponent(pack.id)}&orcamento=${encodeURIComponent(budget)}">Ver detalhes ↗</a>${packageHeart(pack, getFavorites())}</div></div></article>`;
+    const cards = available.map(cardFor).join('');
+    const nearby = packages.filter(pack => pack.destino === d.slug && Number(pack.preco) > budget).sort((a,b) => a.preco - b.preco).slice(0, 3);
+    const nearCards = nearby.map(cardFor).join('');
+    root.innerHTML = `<section class="detail-hero"><img src="${html(d.imagem)}" alt="Paisagem de ${html(d.nome)}"><div class="detail-shade"></div><div class="detail-hero-content"><a class="back-link" href="${back}">← Destinos no meu orçamento</a><p class="eyebrow"><span></span>PACOTES DEMONSTRATIVOS · ${html(d.pais.toUpperCase())}</p><h1>${html(d.nome)}</h1><p>Opções por pessoa até ${html(formatPrice(budget, 'BRL'))}. Compare o que está incluído em cada viagem.</p></div></section><section class="section package-section"><div class="section-heading"><div><p class="eyebrow dark">SUA PRÓXIMA VIAGEM</p><h2>${available.length ? 'Pacotes disponíveis' : 'Nenhum pacote nesta faixa'}</h2></div><span class="package-disclaimer">Valores fictícios para demonstração</span></div>${available.length ? `<div class="package-grid">${cards}</div>` : '<p class="package-empty">Nenhum pacote está dentro desse limite. Veja opções próximas abaixo.</p>'}<div class="near-budget-section"><p class="eyebrow dark">ALTERNATIVAS PRÓXIMAS</p><h2>Outras opções perto do seu orçamento</h2><p>Estas opções custam um pouco mais que o limite que você informou.</p>${nearby.length ? `<div class="package-grid">${nearCards}</div>` : '<p class="package-empty">Não há outros pacotes cadastrados para este destino.</p>'}</div><div id="package-comparison" class="package-comparison"></div></section>`;
+    const comparisonRoot = root.querySelector('#package-comparison');
+    syncPackageComparison(root);
     if (comparisonRoot && !root.dataset.compareHandlerBound) {
       root.dataset.compareHandlerBound = 'true';
       root.addEventListener('change', event => {
@@ -416,11 +475,15 @@
         comparisonSelection = checkbox.checked
           ? [...comparisonSelection.filter(id => id !== checkbox.value), checkbox.value].slice(-3)
           : comparisonSelection.filter(id => id !== checkbox.value);
-        root.querySelectorAll('[data-compare-package]').forEach(input => {
-          input.checked = comparisonSelection.includes(input.value);
-          input.disabled = comparisonSelection.length >= 3 && !input.checked;
-        });
-        renderPackageComparison(document.getElementById('package-comparison'), comparisonSelection.map(id => packages.find(item => item.id === id)).filter(Boolean));
+        saveList(STORAGE.comparisonPackages, comparisonSelection);
+        syncPackageComparison(root);
+      });
+      root.addEventListener('click', event => {
+        const remove = event.target.closest('[data-remove-compare]');
+        if (!remove) return;
+        comparisonSelection = comparisonSelection.filter(key => key !== remove.dataset.removeCompare);
+        saveList(STORAGE.comparisonPackages, comparisonSelection);
+        syncPackageComparison(root);
       });
     }
   }
@@ -428,17 +491,18 @@
   function renderPackageComparison(target, selected) {
     if (!target) return;
     if (selected.length < 2) {
-      target.innerHTML = '<div class="comparison-hint"><strong>Compare até 3 opções</strong><span>Marque “Comparar pacote” em duas ou três opções para ver as diferenças lado a lado.</span></div>';
+      target.innerHTML = '<div class="comparison-hint"><strong>Compare até 3 opções</strong><span>Marque “Comparar pacote” em duas ou três opções, inclusive em destinos diferentes, para ver as diferenças lado a lado.</span></div>';
       return;
     }
     const rows = [
+      ['Destino', p => catalog.find(d => d.slug === p.destino)?.nome || p.destino],
       ['Preço por pessoa', p => formatPrice(p.preco, 'BRL')],
       ['Duração', p => p.duracao], ['Hotel', p => p.hospedagem], ['Transporte', p => p.transporte],
       ['Refeições', p => p.refeicoes], ['Benefícios', p => (p.beneficios || []).join(' · ')],
       ['Atividades', p => (p.atividades || []).join(' · ')], ['Taxas incluídas', p => (p.taxas || []).join(' · ')],
       ['Não incluído', p => (p.nao_inclui || []).join(' · ')]
     ];
-    target.innerHTML = `<div class="comparison-heading"><div><p class="eyebrow dark">ESCOLHA COM CLAREZA</p><h2>Comparação de pacotes</h2></div><span>${selected.length} opções selecionadas</span></div><div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>O que comparar</th>${selected.map(pack => `<th>${html(pack.nome)}</th>`).join('')}</tr></thead><tbody>${rows.map(([label, value]) => `<tr><th scope="row">${html(label)}</th>${selected.map(pack => `<td>${html(value(pack))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="package-disclaimer">Valores e condições são exemplos fictícios. Confira os detalhes de cada pacote antes de montar seu plano.</p>`;
+    target.innerHTML = `<div class="comparison-heading"><div><p class="eyebrow dark">ESCOLHA COM CLAREZA</p><h2>Comparação de pacotes</h2></div><span>${selected.length} opções selecionadas</span></div><div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>O que comparar</th>${selected.map(pack => `<th>${html(pack.nome)}<small class="compare-destination-name">${html(catalog.find(d => d.slug === pack.destino)?.nome || '')}</small><button type="button" class="compare-remove-button" data-remove-compare="${html(packageKey(pack))}">Remover ×</button></th>`).join('')}</tr></thead><tbody>${rows.map(([label, value]) => `<tr><th scope="row">${html(label)}</th>${selected.map(pack => `<td>${html(value(pack))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="package-disclaimer">Valores e condições são exemplos fictícios. Confira os detalhes de cada pacote antes de montar seu plano.</p>`;
   }
 
   function renderPackageDetail(root, d, pack, budget) {
@@ -527,6 +591,23 @@
     const extras = pack.extras || [];
     root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>MONTE SUA VIAGEM</p><h1>Personalize seu pacote.</h1><p>${html(pack.nome)} · ${html(destination.nome)} · ${html(pack.duracao)}</p></section><section class="section builder-section"><form id="package-builder-form" class="builder-layout"><div class="builder-panel"><p class="eyebrow dark">ESCOLHAS DA VIAGEM</p><h2>Como você quer viajar?</h2><div class="builder-fields"><label>Data de início<input type="date" name="startDate" min="${new Date().toISOString().slice(0,10)}" value="${defaultTripDate()}" required></label><label>Número de viajantes<input type="number" name="travelers" min="1" max="8" value="1" required></label><label>Saída do hotel para passeios<input type="time" name="activityStart" min="07:00" max="10:30" step="1800" value="09:00" required></label></div><h3>Adicione experiências</h3><p class="builder-help">Os adicionais são opcionais e calculados por pessoa.</p><div class="extra-options">${extras.map(extra => `<label class="extra-option"><input type="checkbox" name="extras" value="${html(extra.id)}" data-extra-price="${Number(extra.preco)}"><span><strong>${html(extra.nome)}</strong><small>${html(extra.descricao)}</small></span><b>+ ${html(formatPrice(extra.preco,'BRL'))} / pessoa</b></label>`).join('')}</div></div><aside class="builder-summary"><p class="eyebrow">RESUMO DO PLANO</p><h2>${html(pack.nome)}</h2><p>${html(destination.nome)} · ${html(pack.duracao)}</p><div class="builder-price-row"><span>Pacote por pessoa</span><strong>${html(formatPrice(pack.preco,'BRL'))}</strong></div><div class="builder-price-row"><span>Viajantes</span><strong id="builder-travelers-label">1</strong></div><div class="builder-price-row"><span>Adicionais</span><strong id="builder-extras-total">${html(formatPrice(0,'BRL'))}</strong></div><div class="builder-total"><span>Total demonstrativo</span><strong id="builder-total">${html(formatPrice(pack.preco,'BRL'))}</strong></div><button class="btn-dark full-width" type="submit">Continuar para revisar cronograma ↗</button><small>Este site não cobra nem reserva. O plano ficará salvo somente neste navegador.</small></aside></form></section>`;
     const form = document.getElementById('package-builder-form');
+    const dateInput = form.elements.startDate;
+    const dateLabel = dateInput.closest('label');
+    const dateFeedback = document.createElement('small');
+    dateFeedback.className = 'date-conflict-message';
+    dateFeedback.setAttribute('aria-live', 'polite');
+    dateLabel.append(dateFeedback);
+    const validateTripDate = () => {
+      const conflict = getDateConflict(dateInput.value, packageDayCount(pack));
+      const message = conflict ? `Esse período coincide com o pacote fechado em ${conflict.destinationName}. Escolha outras datas.` : '';
+      dateInput.setCustomValidity(message);
+      dateFeedback.textContent = message;
+      dateLabel.classList.toggle('has-date-conflict', Boolean(conflict));
+      return !conflict;
+    };
+    dateInput.addEventListener('input', validateTripDate);
+    dateInput.addEventListener('change', validateTripDate);
+    validateTripDate();
     const updateTotal = () => {
       const travelers = Math.max(1, Math.min(8, Number(form.elements.travelers.value) || 1));
       const extrasTotal = [...form.querySelectorAll('[data-extra-price]:checked')].reduce((sum, input) => sum + Number(input.dataset.extraPrice), 0);
@@ -539,7 +620,10 @@
     form.addEventListener('submit', event => {
       event.preventDefault();
       const startDate = form.elements.startDate.value;
-      if (!startDate) return;
+      if (!startDate || !validateTripDate()) {
+        dateInput.reportValidity();
+        return;
+      }
       const travelers = Math.max(1, Math.min(8, Number(form.elements.travelers.value) || 1));
       const selected = [...form.querySelectorAll('[data-extra-price]:checked')].map(input => extras.find(extra => extra.id === input.value)).filter(Boolean);
       const total = (Number(pack.preco) + selected.reduce((sum, extra) => sum + Number(extra.preco), 0)) * travelers;
@@ -551,12 +635,22 @@
     });
   }
 
-  function renderPayment(root) {
+  async function renderPayment(root) {
     if (!root) return;
     const planId = new URLSearchParams(location.search).get('plano');
+    const session = await getAccountSession();
+    if (!session) {
+      const next = `pagamento.html?plano=${encodeURIComponent(planId || '')}`;
+      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>CONTA DE VIAJANTE</p><h1>Entre para concluir seu pacote.</h1><p>O cronograma continua salvo. Faça login ou crie sua conta para chegar à etapa de fechamento.</p></section><section class="section payment-section account-required-section"><a class="btn-dark" href="${html(loginHref(next))}">Entrar para continuar ↗</a><a class="btn-outline" href="${html(`cadastro.html?next=${encodeURIComponent(next)}`)}">Criar conta</a><a class="account-required-back" href="calendario.html?plano=${encodeURIComponent(planId || '')}&revisao=1">Voltar ao cronograma</a></section>`;
+      return;
+    }
     const plan = readPackagePlans().find(item => item.id === planId);
     if (!plan) {
       root.innerHTML = '<section class="error-state"><h1>Plano não encontrado</h1><a class="btn-dark" href="calendario.html">Ver meus planos ↗</a></section>';
+      return;
+    }
+    if (plan.accountId && plan.accountId !== session.user.id) {
+      root.innerHTML = '<section class="error-state"><h1>Esse pacote pertence a outra conta.</h1><a class="btn-dark" href="calendario.html">Ver meus pacotes ↗</a></section>';
       return;
     }
     if (!plan.scheduleConfirmed) {
@@ -585,11 +679,17 @@
     methodInputs.forEach(input => input.addEventListener('change', updateInstallments));
     form.elements.installments.addEventListener('change', updateInstallments);
     updateInstallments();
-    form.addEventListener('submit', event => {
+    form.addEventListener('submit', async event => {
       event.preventDefault();
+      const currentSession = await getAccountSession();
+      if (!currentSession) {
+        location.href = loginHref(`pagamento.html?plano=${encodeURIComponent(plan.id)}`);
+        return;
+      }
       const plans = readPackagePlans();
       const saved = plans.find(item => item.id === plan.id);
       if (!saved) return;
+      saved.accountId = currentSession.user.id;
       const closedAt = new Date().toISOString();
       const reference = `MA-${Date.now().toString(36).toUpperCase()}`;
       saved.demoPayment = { status: 'simulado', method: form.elements.method.value, methodLabel: form.elements.method.value === 'pix' ? 'Pix demonstrativo' : 'Cartão de teste', installments: form.elements.method.value === 'cartao' ? Number(form.elements.installments.value) : 1, closedAt, reference, amount: saved.total };
@@ -598,26 +698,44 @@
     });
   }
 
-  function renderCalendar(root) {
+  async function renderCalendar(root) {
     if (!root) return;
     const params = new URLSearchParams(location.search);
-    const plans = readPackagePlans();
+    const session = await getAccountSession();
+    const storedPlans = readPackagePlans();
+    const needsAccount = storedPlans.some(plan => plan.accountId) && !session;
+    if (needsAccount) {
+      const next = `calendario.html${location.search}`;
+      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>CONTA DE VIAJANTE</p><h1>Entre para ver seus pacotes.</h1><p>Seus planos fechados ficam vinculados à conta usada no fechamento.</p></section><section class="section payment-section account-required-section"><a class="btn-dark" href="${html(loginHref(next))}">Entrar para continuar ↗</a><a class="btn-outline" href="${html(`cadastro.html?next=${encodeURIComponent(next)}`)}">Criar conta</a></section>`;
+      return;
+    }
+    const plans = storedPlans.filter(plan => !plan.accountId || plan.accountId === session?.user?.id);
     const selectedId = params.get('plano');
     const matchingPlan = selectedId ? plans.filter(plan => plan.id === selectedId) : [];
-    const visible = matchingPlan.length ? matchingPlan : plans;
+    const filterMode = params.get('filtro') === 'todos' ? 'todos' : 'fechados';
+    const closedOnly = filterMode === 'fechados';
+    const visible = matchingPlan.length ? matchingPlan : plans.filter(plan => !closedOnly || plan.demoPayment?.status === 'simulado');
     const reviewing = params.get('revisao') === '1' && matchingPlan.length > 0 && !matchingPlan[0].scheduleConfirmed && !matchingPlan[0].demoPayment;
     if (!visible.length) {
-      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>SEU CRONOGRAMA</p><h1>Seu calendário de viagem.</h1><p>Monte um pacote para criar seu cronograma por dia.</p></section><section class="section"><div class="empty-state"><span>✧</span><h2>Nenhum plano salvo ainda</h2><p>Escolha um pacote, personalize a viagem e salve seu plano para montar o calendário.</p><a class="btn-dark" href="destinos.html">Encontrar um pacote ↗</a></div></section>`;
+      root.innerHTML = plans.length && closedOnly
+        ? `<section class="page-banner"><p class="eyebrow"><span></span>MEUS PACOTES</p><h1>Nenhum pacote fechado ainda.</h1><p>Seus planos concluídos aparecerão aqui.</p></section><section class="section"><div class="empty-state"><span>✧</span><h2>Você tem planos em andamento</h2><p>Continue a revisão ou consulte todos os planos salvos.</p><a class="btn-dark" href="calendario.html?filtro=todos">Ver todos os planos ↗</a></div></section>`
+        : `<section class="page-banner"><p class="eyebrow"><span></span>SEU CRONOGRAMA</p><h1>Seu calendário de viagem.</h1><p>Monte um pacote para criar seu cronograma por dia.</p></section><section class="section"><div class="empty-state"><span>✧</span><h2>Nenhum plano salvo ainda</h2><p>Escolha um pacote, personalize a viagem e salve seu plano para montar o calendário.</p><a class="btn-dark" href="destinos.html">Encontrar um pacote ↗</a></div></section>`;
       return;
     }
     const dateLabel = value => new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${value}T12:00:00`));
     root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>SEU CRONOGRAMA</p><h1>Calendário da viagem.</h1><p>Atividades, horários e lugares do seu plano. Você pode ajustar os horários e adicionar atividades.</p></section><section class="section calendar-section">${visible.map(plan => `<article class="saved-plan"><div class="saved-plan-heading"><div><p class="eyebrow dark">${html(plan.destinationName)}</p><h2>${html(plan.packageName)}</h2><p>${plan.travelers} viajante(s) · início em ${html(dateLabel(plan.startDate))}</p></div><strong>${html(formatPrice(plan.total,'BRL'))}<small> total demonstrativo</small></strong></div>${plan.extras?.length ? `<p class="saved-extras"><strong>Adicionais:</strong> ${plan.extras.map(extra => html(extra.nome)).join(' · ')}</p>` : ''}<div class="calendar-days">${plan.schedule.map((day, dayIndex) => `<section class="calendar-day"><div class="calendar-day-heading"><span>Dia ${dayIndex + 1}</span><h3>${html(dateLabel(day.date))}</h3></div><div class="calendar-events">${day.events.map((item, eventIndex) => `<article class="calendar-event"><label>Horário<input type="time" value="${html(item.time)}" data-calendar-plan="${html(plan.id)}" data-calendar-day="${dayIndex}" data-calendar-event="${eventIndex}" data-calendar-field="time"></label><div class="calendar-event-content"><strong>${html(item.activity)}</strong><p>${html(item.details)}</p><label>Lugar<input type="text" value="${html(item.place)}" data-calendar-plan="${html(plan.id)}" data-calendar-day="${dayIndex}" data-calendar-event="${eventIndex}" data-calendar-field="place"></label></div></article>`).join('')}</div><form class="calendar-add-form" data-add-plan="${html(plan.id)}" data-add-day="${dayIndex}"><input type="time" name="time" value="18:30" aria-label="Horário da atividade" required><input name="activity" placeholder="Nova atividade" aria-label="Nome da atividade" required><input name="place" placeholder="Lugar" aria-label="Lugar da atividade" required><button class="btn-outline" type="submit">+ Adicionar ao dia</button></form></section>`).join('')}</div><p class="package-disclaimer">Plano demonstrativo salvo neste navegador. Nenhum serviço, ingresso ou hospedagem foi reservado.</p></article>`).join('')}</section>`;
     const bannerTitle = root.querySelector('.page-banner h1');
-    if (bannerTitle) bannerTitle.textContent = reviewing ? 'Revise o cronograma antes de continuar.' : 'Meus planos de viagem.';
+    if (bannerTitle) bannerTitle.textContent = reviewing ? 'Revise o cronograma antes de continuar.' : closedOnly ? 'Pacotes fechados.' : 'Meus planos de viagem.';
     const bannerCopy = root.querySelector('.page-banner > p:last-child');
     if (bannerCopy) bannerCopy.textContent = reviewing
       ? 'Ajuste os horários e lugares, depois confirme o cronograma para liberar o fechamento do pacote.'
-      : 'Seus pacotes ficam organizados em cartões. Abra um deles para ver e editar o cronograma.';
+      : closedOnly ? 'Veja os pacotes concluídos e abra um cartão para consultar o cronograma e o histórico.' : 'Seus planos ficam organizados em cartões. Abra um deles para ver e editar o cronograma.';
+
+    const filterTabs = document.createElement('nav');
+    filterTabs.className = 'calendar-filter-tabs';
+    filterTabs.setAttribute('aria-label', 'Filtrar planos');
+    filterTabs.innerHTML = `<a class="${closedOnly ? 'is-active' : ''}" href="calendario.html?filtro=fechados" ${closedOnly ? 'aria-current="page"' : ''}>Pacotes fechados <span>${plans.filter(plan => plan.demoPayment?.status === 'simulado').length}</span></a><a class="${!closedOnly ? 'is-active' : ''}" href="calendario.html?filtro=todos" ${!closedOnly ? 'aria-current="page"' : ''}>Todos os planos <span>${plans.length}</span></a>`;
+    root.querySelector('.calendar-section')?.prepend(filterTabs);
 
     const savedPlanCards = [...root.querySelectorAll('.saved-plan')];
     savedPlanCards.forEach((card, index) => {
@@ -769,7 +887,7 @@
     });
     if (!root.dataset.calendarHandlersBound) {
       root.dataset.calendarHandlersBound = 'true';
-      root.addEventListener('click', event => {
+      root.addEventListener('click', async event => {
         if (event.target.closest('[data-print-calendar]')) window.print();
         const cancelButton = event.target.closest('[data-cancel-plan]');
         if (cancelButton) {
@@ -795,11 +913,18 @@
         }
         const confirmButton = event.target.closest('[data-confirm-schedule]');
         if (confirmButton) {
+          const accountSession = await getAccountSession();
+          if (!accountSession) {
+            const returnTo = `calendario.html?plano=${encodeURIComponent(selectedId)}&revisao=1`;
+            location.href = loginHref(returnTo);
+            return;
+          }
           const card = confirmButton.closest('.saved-plan');
           if (!card?.querySelector('[data-schedule-ack]')?.checked) return;
           const plansNow = readPackagePlans();
           const plan = plansNow.find(item => item.id === selectedId);
           if (!plan) return;
+          plan.accountId = accountSession.user.id;
           plan.scheduleConfirmed = true;
           plan.scheduleConfirmedAt = new Date().toISOString();
           if (writePackagePlans(plansNow)) location.href = `pagamento.html?plano=${encodeURIComponent(plan.id)}`;
@@ -877,6 +1002,16 @@
     // "slug" = chave "pacote:<destino>:<id>" (favorito) ou slug do destino (roteiro)
     const slug = isFavorite ? button.dataset.favoritePackage : button.dataset.itinerary;
     if (isFavorite ? !isPackageKey(slug) : !catalog.some(d => d.slug === slug)) return;
+
+    if (isFavorite && !favoritesRemote) {
+      const session = await getAccountSession();
+      if (!session) {
+        const returnTo = `${location.pathname.split('/').pop() || 'index.html'}${location.search}${location.hash}`;
+        location.href = loginHref(returnTo);
+        return;
+      }
+      await loadFavorites();
+    }
 
     // Usuário logado: favorito salvo na conta (Supabase), atualizando a tela na hora.
     if (isFavorite && favoritesRemote) {

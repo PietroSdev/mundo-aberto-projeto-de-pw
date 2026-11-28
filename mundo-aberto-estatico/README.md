@@ -18,6 +18,12 @@ Não é necessário instalar bibliotecas JavaScript. Login e cadastro usam o pro
 - **Catálogo de turismo:** 24 destinos e 120 atrações no Brasil e no exterior. A página inicial mostra nove destaques, e a página de exploração lista todo o catálogo. Os destinos publicados vêm de `static/json/dados.json`.
 - **Catálogo fechado:** destinos e pacotes são mantidos no projeto; não há fluxo de edição pública nem backend administrativo.
 - **Conta de viajante:** as páginas `login.html` e `cadastro.html` estão conectadas ao Supabase. Entrar, criar conta, confirmação por e-mail (se habilitada no projeto) e Google (se configurado) usam o provedor de autenticação; não guardamos a senha no site.
+- **Planos protegidos:** concluir o cronograma e acessar o pagamento exigem uma sessão da conta. O retorno do login preserva o pacote que a pessoa estava fechando.
+- **Favoritos de pacotes:** para salvar favoritos de forma persistente, a pessoa entra na conta. O visitante é encaminhado ao login antes de salvar.
+- **Datas ocupadas:** o formulário impede selecionar um intervalo que se sobreponha às datas de um pacote concluído da mesma conta; cancelar o pacote libera o período.
+- **Comparação de pacotes:** até três opções podem ser comparadas, inclusive de destinos diferentes; a seleção permanece ao navegar entre destinos neste navegador.
+- **Meus planos:** a página abre nos pacotes fechados e tem um filtro para mostrar também planos em andamento.
+- **Encerramento da conta:** há confirmação no menu do usuário. A remoção real da conta exige a Edge Function em `supabase/functions/deactivate-account`, publicada no Supabase conforme as instruções abaixo.
 - **Mais estabilidade:** dados JSON carregados uma vez; favorito/roteiro atualizam a interface sem reiniciar o slideshow. Temporizador único de slides.
 - **Animações:** cartões criados depois do carregamento também aparecem com transição; opção de movimento reduzido respeitada.
 - **Roteiro aprimorado:** organiza por dia (1–14), horário, observação e ordem das paradas. Pode exportar o planejamento para TXT.
@@ -31,7 +37,19 @@ Não é necessário instalar bibliotecas JavaScript. Login e cadastro usam o pro
 
 ## Buscar pacotes por orçamento
 
-Na busca da página inicial, informe o limite por pessoa em reais (por exemplo, `2000`); o campo formata o valor como moeda brasileira. Há pacotes demonstrativos nos 24 destinos, de R$ 1 mil a R$ 20 mil por pessoa, em faixas essenciais, de conforto e de luxo. Ao abrir um destino, use **Ver planos**. Compare até três opções lado a lado por preço, duração, hotel, transporte, refeições, benefícios, atividades e exclusões. Em **Personalizar e montar meu plano**, escolha data, viajantes, horário para sair do hotel e adicionais opcionais. Depois de personalizar, o site cria um cronograma com atividades, lugares e horários sugeridos, incluindo intervalos de deslocamento. A pessoa pode editar e adicionar atividades e precisa marcar que revisou e confirmar os horários antes de seguir para a etapa de pagamento fictício; essa etapa oferece opções demonstrativas, não pede dados financeiros e não processa cobrança. Em **Meus planos**, cada viagem aparece em um cartão compacto com foto e nome; ao abrir, mostra todo o cronograma. Ao concluir o pacote, aparece uma notificação de confirmação. Pacotes concluídos têm uma opção de cancelamento com confirmação, resumo do pedido e motivo opcional; o registro local guarda referências demonstrativas, datas e status. Como não há pagamento real, não há cobrança, reserva ou estorno real. Os tempos de trajeto são estimativas genéricas para organização; confira rotas reais e horários dos bilhetes. Você pode ajustar horários/lugares, adicionar atividades, apagar um plano ou todos os planos salvos e imprimir ou salvar o calendário em PDF. Os planos ficam no armazenamento local do navegador. Hotéis, pacotes, benefícios, adicionais e preços são exemplos fictícios; fechar a simulação não reserva uma viagem.
+Na busca da página inicial, informe o limite por pessoa em reais (por exemplo, `2000`); o campo formata o valor como moeda brasileira. Há pacotes demonstrativos nos 24 destinos, de R$ 1 mil a R$ 20 mil por pessoa. A página de destino mostra opções que cabem no orçamento e alternativas próximas acima dele. Ao abrir um destino, use **Ver planos**. Compare até três pacotes, inclusive de destinos diferentes, por preço, duração, hotel, transporte, refeições, benefícios, atividades e exclusões. Em **Personalizar e montar meu plano**, escolha data, viajantes, horário para sair do hotel e adicionais opcionais. Datas que se sobrepõem a pacotes já concluídos na conta ficam bloqueadas. Depois de personalizar, o site cria um cronograma que pode ser editado; a pessoa precisa confirmar os horários, entrar ou criar uma conta e só então chegar ao fechamento demonstrativo. **Meus planos** abre por padrão os pacotes concluídos e permite consultar todos os planos salvos. Para concluir o pacote é obrigatório estar conectado à conta. A etapa de pagamento é fictícia: não pede dados financeiros e não processa cobrança. O histórico registra um número de pedido demonstrativo. O cancelamento pede confirmação e salva um protocolo demonstrativo; como não há pagamento real, não existe cobrança, reserva ou estorno. Os planos ficam no armazenamento local deste navegador, associados à conta usada no fechamento.
+
+### Encerramento da conta Supabase
+
+O botão **Desativar conta** chama uma Edge Function segura que valida a sessão, remove os favoritos da conta e apaga o usuário de autenticação. Para ativar o botão no Supabase configurado pelo projeto, publique a função a partir da pasta do site com o Supabase CLI e acesso de responsável ao projeto:
+
+```powershell
+supabase login
+supabase link --project-ref fyubhfcffvukzlsvrqpk
+supabase functions deploy deactivate-account
+```
+
+Sem a publicação da função, o site mostra uma mensagem e não finge que a conta foi encerrada. A chave administrativa fica somente no ambiente seguro do Supabase; nunca coloque essa chave nos arquivos do site.
 
 ```text
 viagem-no-seu-bolso/
@@ -57,6 +75,8 @@ viagem-no-seu-bolso/
   static/js/animacoes.js    Movimento e botão voltar ao topo
   static/json/dados.json    Destinos e coordenadas aproximadas
   static/json/pacotes.json  Pacotes demonstrativos e inclusões
+  supabase/config.toml      Configuração segura da função de conta
+  supabase/functions/deactivate-account/index.js  Encerramento de conta pelo servidor
   static/img/destinos/      Fotos dos novos destinos
   CREDITOS_FOTOS.md        Créditos e licenças das fotos incluídas
 ```

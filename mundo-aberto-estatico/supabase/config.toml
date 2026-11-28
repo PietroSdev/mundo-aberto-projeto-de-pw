@@ -1,0 +1,2 @@
+[functions.deactivate-account]
+verify_jwt = true
