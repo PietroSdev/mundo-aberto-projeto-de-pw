@@ -699,7 +699,7 @@
     const session = await getAccountSession();
     if (!session) {
       const next = `pagamento.html?plano=${encodeURIComponent(planId || '')}`;
-      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>CONTA DE VIAJANTE</p><h1>Entre para concluir seu pacote.</h1><p>O cronograma continua salvo. Faça login ou crie sua conta para chegar à etapa de fechamento.</p></section>`;
+      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>CONTA DE VIAJANTE</p><h1>Entre para concluir seu pacote.</h1><p>O cronograma continua salvo. Faça login ou crie sua conta para chegar à etapa de fechamento.</p></section><section class="section payment-section account-required-section"><a class="btn-dark" href="${html(loginHref(next))}">Entrar para continuar ↗</a><a class="btn-outline" href="${html(`cadastro.html?next=${encodeURIComponent(next)}`)}">Criar conta</a><a class="account-required-back" href="calendario.html?plano=${encodeURIComponent(planId || '')}&revisao=1">Voltar ao cronograma</a></section>`;
       return;
     }
     const plan = readPackagePlans().find(item => item.id === planId);
@@ -762,12 +762,6 @@
     const params = new URLSearchParams(location.search);
     const session = await getAccountSession();
     const storedPlans = readPackagePlans();
-    const needsAccount = storedPlans.some(plan => plan.accountId) && !session;
-    if (needsAccount) {
-      const next = `calendario.html${location.search}`;
-      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>CONTA DE VIAJANTE</p><h1>Entre para ver seus pacotes.</h1><p>Seus planos fechados ficam vinculados à conta usada no fechamento.</p></section><section class="section payment-section account-required-section"><a class="btn-dark" href="${html(loginHref(next))}">Entrar para continuar ↗</a><a class="btn-outline" href="${html(`cadastro.html?next=${encodeURIComponent(next)}`)}">Criar conta</a></section>`;
-      return;
-    }
     const plans = storedPlans.filter(plan => !plan.accountId || plan.accountId === session?.user?.id);
     const selectedId = params.get('plano');
     const matchingPlan = selectedId ? plans.filter(plan => plan.id === selectedId) : [];
