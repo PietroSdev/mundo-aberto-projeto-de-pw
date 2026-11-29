@@ -79,7 +79,7 @@ async function sairDaConta() {
 function abrirDialogDesativacao() {
     const dialog = document.createElement('dialog');
     dialog.className = 'account-deactivate-dialog';
-    dialog.innerHTML = '<form class="account-deactivate-card"><button class="account-dialog-close" type="button" aria-label="Fechar">×</button><p class="eyebrow dark">CONTA</p><h2>Desativar sua conta?</h2><p>Essa ação é permanente: encerra o acesso e remove a conta de autenticação. Seus favoritos também serão apagados. Para confirmar, digite <strong>DESATIVAR</strong>.</p><label>Confirmação<input name="confirmation" autocomplete="off" required></label><p class="account-deactivate-message" aria-live="polite"></p><div class="account-deactivate-actions"><button class="btn-outline" type="button" data-keep-account>Manter conta</button><button class="btn-dark" type="submit" disabled>Desativar conta</button></div><small>A operação depende da função segura de desativação publicada no projeto Supabase.</small></form></dialog>';
+    dialog.innerHTML = '<form class="account-deactivate-card"><button class="account-dialog-close" type="button" aria-label="Fechar">×</button><p class="eyebrow dark">CONTA</p><h2>Desativar sua conta?</h2><p>Essa ação é permanente: encerra o acesso e remove a conta de autenticação. Seus favoritos e planos de viagem também serão apagados. Para confirmar, digite <strong>DESATIVAR</strong>.</p><label>Confirmação<input name="confirmation" autocomplete="off" required></label><p class="account-deactivate-message" aria-live="polite"></p><div class="account-deactivate-actions"><button class="btn-outline" type="button" data-keep-account>Manter conta</button><button class="btn-dark" type="submit" disabled>Desativar conta</button></div><small>A operação depende da função segura de desativação publicada no projeto Supabase.</small></form></dialog>';
     document.body.append(dialog);
     dialog.showModal();
     const input = dialog.querySelector('[name="confirmation"]');
@@ -362,5 +362,139 @@ async function carregarPacotesFavoritos() {
         return [];
     }
 }
+// ---------- PLANOS (rascunho, cronograma confirmado, pago e cancelado) ----------
+const PLANO_RANK = { rascunho: 0, cronograma_confirmado: 1, pago_simulado: 2, cancelado: 3 };
+
+function statusDoPlano(plan) {
+    if (plan.cancellation) return 'cancelado';
+    if (plan.demoPayment?.status === 'simulado') return 'pago_simulado';
+    if (plan.scheduleConfirmed) return 'cronograma_confirmado';
+    return 'rascunho';
+}
+
+// objeto "plan" do navegador -> linha da tabela planos_comprados
+function planoParaLinha(plan, userId) {
+    const pay = plan.demoPayment || null;
+    const can = plan.cancellation || null;
+    return {
+        user_id: userId,
+        plano_local_id: String(plan.id),
+        status: statusDoPlano(plan),
+        destino_slug: plan.destination,
+        destino_nome: plan.destinationName,
+        pacote_id: String(plan.packageId),
+        pacote_nome: plan.packageName,
+        pacote_imagem: plan.packageImage || null,
+        pacote_duracao: plan.packageDuration || null,
+        data_inicio: plan.startDate || null,
+        horario_inicio_atividades: plan.activityStart || null,
+        viajantes: Number(plan.travelers) || 1,
+        extras: plan.extras ?? [],
+        total: Number(plan.total) || 0,
+        cronograma: plan.schedule ?? [],
+        cronograma_confirmado: Boolean(plan.scheduleConfirmed),
+        cronograma_confirmado_em: plan.scheduleConfirmedAt || null,
+        pagamento_metodo: pay?.method || null,
+        pagamento_rotulo: pay?.methodLabel || null,
+        pagamento_parcelas: pay ? (Number(pay.installments) || 1) : null,
+        pagamento_referencia: pay?.reference || null,
+        pagamento_valor: pay ? (Number(pay.amount ?? plan.total) || 0) : null,
+        pago_em: pay?.closedAt || null,
+        cancelamento_motivo: can?.reason || null,
+        cancelamento_referencia: can?.reference || null,
+        cancelado_em: can?.cancelledAt || null
+    };
+}
+
+// linha da tabela -> objeto "plan" que o main.js sabe desenhar (accountId = dono da linha)
+function linhaParaPlano(row) {
+    const plan = {
+        id: row.plano_local_id,
+        accountId: row.user_id,
+        destination: row.destino_slug,
+        destinationName: row.destino_nome,
+        packageId: row.pacote_id,
+        packageName: row.pacote_nome,
+        packageImage: row.pacote_imagem,
+        packageDuration: row.pacote_duracao,
+        startDate: row.data_inicio,
+        activityStart: row.horario_inicio_atividades,
+        travelers: row.viajantes,
+        extras: row.extras,
+        total: Number(row.total),
+        scheduleConfirmed: row.cronograma_confirmado,
+        schedule: row.cronograma
+    };
+    if (row.cronograma_confirmado_em) plan.scheduleConfirmedAt = row.cronograma_confirmado_em;
+    if (row.pagamento_referencia) {
+        plan.demoPayment = {
+            status: 'simulado',
+            method: row.pagamento_metodo,
+            methodLabel: row.pagamento_rotulo,
+            installments: row.pagamento_parcelas,
+            closedAt: row.pago_em,
+            reference: row.pagamento_referencia,
+            amount: Number(row.pagamento_valor)
+        };
+    }
+    if (row.status === 'cancelado') {
+        plan.cancellation = {
+            status: 'cancelado_simulado',
+            reason: row.cancelamento_motivo || '',
+            cancelledAt: row.cancelado_em,
+            reference: row.cancelamento_referencia
+        };
+    }
+    return plan;
+}
+
+// Usuário da sessão atual (null = visitante). Usa a sessão local, sem ir à rede.
+async function usuarioLogado() {
+    const { data } = await supabaseClient.auth.getSession();
+    return data.session?.user || null;
+}
+
+// Cria ou atualiza vários planos de uma vez (upsert por user_id + plano_local_id)
+async function salvarPlanosComprados(plans) {
+    const user = await usuarioLogado();
+    if (!user) throw new Error("Usuário não autenticado.");
+    if (!plans.length) return;
+
+    const { error } = await supabaseClient
+        .from("planos_comprados")
+        .upsert(plans.map(plan => planoParaLinha(plan, user.id)), {
+            onConflict: "user_id,plano_local_id"
+        });
+
+    if (error) throw error;
+}
+
+// Apaga planos da conta. ids = lista de ids locais; null = apaga todos
+async function removerPlanosComprados(ids) {
+    const user = await usuarioLogado();
+    if (!user) throw new Error("Usuário não autenticado.");
+
+    let consulta = supabaseClient.from("planos_comprados").delete().eq("user_id", user.id);
+    if (Array.isArray(ids)) consulta = consulta.in("plano_local_id", ids.map(String));
+
+    const { error } = await consulta;
+    if (error) throw error;
+}
+
+// Busca os planos do usuário, do mais novo para o mais antigo
+async function buscarPlanosComprados() {
+    const user = await usuarioLogado();
+    if (!user) throw new Error("Usuário não autenticado.");
+
+    const { data, error } = await supabaseClient
+        .from("planos_comprados")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    return data.map(linhaParaPlano);
+}
+
 supabaseClient.auth.onAuthStateChange((_event, session) => atualizarNavbar(session));
 verificarSessao();

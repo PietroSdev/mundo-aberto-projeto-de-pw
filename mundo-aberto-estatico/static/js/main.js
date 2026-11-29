@@ -523,6 +523,63 @@
     catch { notify('Não foi possível salvar o plano neste navegador.', true); return false; }
   }
 
+  // Planos na conta (Supabase). O localStorage continua sendo o cache que as telas usam;
+  // quem está logado também grava na conta, visitante fica só neste navegador.
+  // Plano de outra conta (accountId diferente) nunca é enviado nem alterado aqui.
+  function ownPlans(plans, userId) {
+    return plans.filter(plan => !plan.accountId || plan.accountId === userId);
+  }
+
+  async function savePlansRemote(plans) {
+    if (typeof salvarPlanosComprados !== 'function') return true;
+    try {
+      const session = await getAccountSession();
+      if (!session) return true;
+      await salvarPlanosComprados(ownPlans(plans, session.user.id));
+      return true;
+    } catch (error) {
+      console.error('Mundo Aberto: não foi possível salvar na conta.', error);
+      notify('Plano salvo neste navegador. Não foi possível salvar na sua conta agora; tentaremos de novo no próximo acesso.', true);
+      return false;
+    }
+  }
+
+  async function removePlansRemote(ids) {
+    if (typeof removerPlanosComprados !== 'function') return;
+    try {
+      if (await getAccountSession()) await removerPlanosComprados(ids);
+    } catch (error) {
+      console.error('Mundo Aberto: não foi possível apagar na conta.', error);
+      notify('Apagado neste navegador, mas não foi possível apagar na sua conta.', true);
+    }
+  }
+
+  // Nas páginas de plano, estando logado: junta os planos da conta com os do navegador.
+  // Plano só local (rascunho de visitante ou falha ao salvar) sobe para a conta; se existe nos dois
+  // lugares, vale o mais avançado (rascunho < confirmado < pago < cancelado). Planos de outras contas ficam como estão.
+  async function loadPlans() {
+    if (typeof buscarPlanosComprados !== 'function') return;
+    if (!document.querySelector('#calendar-root, #payment-root, #package-builder-root')) return;
+    try {
+      const session = await getAccountSession();
+      if (!session) return;
+      const userId = session.user.id;
+      const rank = plan => PLANO_RANK[statusDoPlano(plan)] ?? 0;
+      const local = readPackagePlans();
+      const merged = new Map((await buscarPlanosComprados()).map(plan => [plan.id, plan]));
+      const toUpload = [];
+      ownPlans(local, userId).forEach(plan => {
+        const remote = merged.get(plan.id);
+        if (!remote || rank(plan) > rank(remote)) { merged.set(plan.id, plan); toUpload.push(plan); }
+      });
+      if (toUpload.length) await salvarPlanosComprados(toUpload);
+      const others = local.filter(plan => plan.accountId && plan.accountId !== userId);
+      writePackagePlans([...merged.values()].sort((a, b) => String(b.id).localeCompare(String(a.id))).concat(others));
+    } catch (error) {
+      console.error('Mundo Aberto: não foi possível sincronizar os planos.', error);
+    }
+  }
+
   function defaultTripDate() {
     const date = new Date();
     date.setDate(date.getDate() + 14);
@@ -617,7 +674,7 @@
     };
     form.addEventListener('input', updateTotal);
     form.addEventListener('change', updateTotal);
-    form.addEventListener('submit', event => {
+    form.addEventListener('submit', async event => {
       event.preventDefault();
       const startDate = form.elements.startDate.value;
       if (!startDate || !validateTripDate()) {
@@ -631,6 +688,7 @@
       const plans = readPackagePlans().filter(item => item.id !== plan.id);
       plans.unshift(plan);
       if (!writePackagePlans(plans)) return;
+      await savePlansRemote(plans);
       location.href = `calendario.html?plano=${encodeURIComponent(plan.id)}&revisao=1`;
     });
   }
@@ -641,7 +699,7 @@
     const session = await getAccountSession();
     if (!session) {
       const next = `pagamento.html?plano=${encodeURIComponent(planId || '')}`;
-      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>CONTA DE VIAJANTE</p><h1>Entre para concluir seu pacote.</h1><p>O cronograma continua salvo. Faça login ou crie sua conta para chegar à etapa de fechamento.</p></section><section class="section payment-section account-required-section"><a class="btn-dark" href="${html(loginHref(next))}">Entrar para continuar ↗</a><a class="btn-outline" href="${html(`cadastro.html?next=${encodeURIComponent(next)}`)}">Criar conta</a><a class="account-required-back" href="calendario.html?plano=${encodeURIComponent(planId || '')}&revisao=1">Voltar ao cronograma</a></section>`;
+      root.innerHTML = `<section class="page-banner"><p class="eyebrow"><span></span>CONTA DE VIAJANTE</p><h1>Entre para concluir seu pacote.</h1><p>O cronograma continua salvo. Faça login ou crie sua conta para chegar à etapa de fechamento.</p></section>`;
       return;
     }
     const plan = readPackagePlans().find(item => item.id === planId);
@@ -694,6 +752,7 @@
       const reference = `MA-${Date.now().toString(36).toUpperCase()}`;
       saved.demoPayment = { status: 'simulado', method: form.elements.method.value, methodLabel: form.elements.method.value === 'pix' ? 'Pix demonstrativo' : 'Cartão de teste', installments: form.elements.method.value === 'cartao' ? Number(form.elements.installments.value) : 1, closedAt, reference, amount: saved.total };
       if (!writePackagePlans(plans)) return;
+      await savePlansRemote(plans);
       location.href = `calendario.html?plano=${encodeURIComponent(plan.id)}&fechado=1`;
     });
   }
@@ -815,7 +874,7 @@
         record.append(facts);
         const disclaimer = document.createElement('p');
         disclaimer.className = 'purchase-record-note';
-        disclaimer.textContent = plan.cancellation ? 'Como a compra foi fictícia, nenhum estorno real é necessário.' : 'Registro demonstrativo salvo somente neste navegador. Nenhuma cobrança ou reserva foi feita.';
+        disclaimer.textContent = plan.cancellation ? 'Como a compra foi fictícia, nenhum estorno real é necessário.' : 'Registro demonstrativo da compra simulada. Nenhuma cobrança ou reserva foi feita.';
         record.append(disclaimer);
         const scheduleList = content.querySelector('.calendar-days');
         content.insertBefore(record, scheduleList || content.firstChild);
@@ -901,13 +960,15 @@
           dialog.querySelector('[data-keep-package]').addEventListener('click', () => dialog.close());
           dialog.querySelector('.cancel-dialog-close').addEventListener('click', () => dialog.close());
           dialog.addEventListener('close', () => dialog.remove(), { once: true });
-          dialog.querySelector('form').addEventListener('submit', submitEvent => {
+          dialog.querySelector('form').addEventListener('submit', async submitEvent => {
             submitEvent.preventDefault();
             const plansNow = readPackagePlans();
             const cancelPlan = plansNow.find(item => item.id === cancelPlanId);
             if (!cancelPlan || cancelPlan.cancellation) return;
             cancelPlan.cancellation = { status: 'cancelado_simulado', reason: dialog.querySelector('[name="reason"]').value, cancelledAt: new Date().toISOString(), reference: `CAN-${Date.now().toString(36).toUpperCase()}` };
-            if (writePackagePlans(plansNow)) location.href = `calendario.html?plano=${encodeURIComponent(cancelPlanId)}&cancelado=1`;
+            if (!writePackagePlans(plansNow)) return;
+            await savePlansRemote(plansNow);
+            location.href = `calendario.html?plano=${encodeURIComponent(cancelPlanId)}&cancelado=1`;
           });
           return;
         }
@@ -927,19 +988,21 @@
           plan.accountId = accountSession.user.id;
           plan.scheduleConfirmed = true;
           plan.scheduleConfirmedAt = new Date().toISOString();
-          if (writePackagePlans(plansNow)) location.href = `pagamento.html?plano=${encodeURIComponent(plan.id)}`;
+          if (!writePackagePlans(plansNow)) return;
+          await savePlansRemote(plansNow);
+          location.href = `pagamento.html?plano=${encodeURIComponent(plan.id)}`;
           return;
         }
         if (event.target.closest('[data-delete-all-plans]')) {
-          if (!window.confirm('Apagar todos os planos salvos neste navegador?')) return;
-          if (writePackagePlans([])) renderCalendar(root);
+          if (!window.confirm('Apagar todos os planos salvos?')) return;
+          if (writePackagePlans([])) { await removePlansRemote(null); renderCalendar(root); }
           return;
         }
         const button = event.target.closest('[data-delete-plan]');
         if (!button) return;
-        if (!window.confirm('Apagar este plano salvo neste navegador?')) return;
+        if (!window.confirm('Apagar este plano salvo?')) return;
         const remaining = readPackagePlans().filter(plan => plan.id !== button.dataset.deletePlan);
-        if (writePackagePlans(remaining)) renderCalendar(root);
+        if (writePackagePlans(remaining)) { await removePlansRemote([button.dataset.deletePlan]); renderCalendar(root); }
       });
       root.addEventListener('change', event => {
       const acknowledgement = event.target.closest('[data-schedule-ack]');
@@ -955,7 +1018,7 @@
       const entry = plan?.schedule?.[Number(input.dataset.calendarDay)]?.events?.[Number(input.dataset.calendarEvent)];
       if (!entry) return;
       entry[input.dataset.calendarField] = input.value;
-      writePackagePlans(current);
+      if (writePackagePlans(current)) savePlansRemote(current);
       });
       root.addEventListener('submit', event => {
       const form = event.target.closest('.calendar-add-form');
@@ -967,7 +1030,7 @@
       if (!day) return;
       day.events.push({ time: form.elements.time.value, duration: 'A definir', activity: form.elements.activity.value, place: form.elements.place.value, details: 'Atividade adicionada por você.' });
       day.events.sort((a,b) => a.time.localeCompare(b.time));
-      if (writePackagePlans(plansNow)) renderCalendar(root);
+      if (writePackagePlans(plansNow)) { savePlansRemote(plansNow); renderCalendar(root); }
       });
     }
   }
@@ -1059,6 +1122,7 @@
       catalog = data.destinos; // Somente destinos aprovados e publicados pelo projeto.
       packages = Array.isArray(packageData.pacotes) ? packageData.pacotes : [];
       await loadFavorites();
+      await loadPlans();
       initializeListing();
       window.MundoAbertoPlanejamento?.init(catalog, { html, formatPrice, detailUrl, mapUrl, hasCoords, notify, readList, saveList, STORAGE });
       window.MundoAbertoTransporte?.init(catalog, { formatPrice, normalize, hasCoords, savedDestinations: readList(STORAGE.itinerary) });
