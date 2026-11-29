@@ -2,6 +2,10 @@
 
 Projeto acadêmico de Programação Web (HTML, CSS e JavaScript) — 2026. Empresa: Econômica Viagens.
 
+## Link do site para abrir no vercel
+
+https://mundo-aberto-projeto-de-pw.vercel.app/
+
 ## Como abrir no VS Code
 
 1. Extraia o ZIP.
