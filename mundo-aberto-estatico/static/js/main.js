@@ -7,7 +7,7 @@
 (() => {
   'use strict';
 
-  const STORAGE = { itinerary: 'mundoAberto.roteiro', packagePlans: 'mundoAberto.pacotesSalvos', comparisonPackages: 'mundoAberto.pacotesComparados' };
+  const STORAGE = { packagePlans: 'mundoAberto.pacotesSalvos', comparisonPackages: 'mundoAberto.pacotesComparados' };
   let catalog = [];
   let packages = [];
   let comparisonSelection = [];
@@ -15,6 +15,8 @@
   let slideInterval = null;
   let toastTimer = null;
   let favoritesCache = []; // lista de favoritos: Supabase se logado; só em memória se visitante (nada vai ao localStorage)
+  let itineraryCache = []; // slugs dos destinos do roteiro (Supabase), na ordem; vazio para visitante
+  let itineraryPlan = {}; // slug -> { pos, day, time, note } (posicao, dia, horario, observacao)
   let favoritesRemote = false; // true = usuário logado (favoritos na conta)
   let authenticatedUserId = null;
 
@@ -57,6 +59,44 @@
 
   function getFavorites() {
     return favoritesCache;
+  }
+
+  // Roteiro: destinos (slug) salvos na conta (Supabase); visitante não tem roteiro. Nada vai ao localStorage.
+  async function loadItinerary() {
+    itineraryCache = [];
+    itineraryPlan = {};
+    if (typeof supabaseClient === 'undefined' || typeof buscarRoteiro !== 'function') return;
+    const session = await getAccountSession();
+    if (!session) return;
+    try {
+      const rows = await buscarRoteiro(); // já vem ordenado por posicao
+      rows.forEach(row => {
+        if (!catalog.some(d => d.slug === row.destino_slug) || itineraryCache.includes(row.destino_slug)) return;
+        itineraryCache.push(row.destino_slug);
+        itineraryPlan[row.destino_slug] = {
+          pos: row.posicao,
+          day: row.dia,
+          time: row.horario ? String(row.horario).slice(0, 5) : '',
+          note: row.observacao || ''
+        };
+      });
+    } catch (error) {
+      console.error('Viagem no seu bolso: erro ao ler a tabela roteiro_itens', error);
+      notify('Não foi possível carregar seu roteiro: ' + (error.message || 'erro desconhecido'), true);
+    }
+  }
+
+  function getItinerary() {
+    return itineraryCache;
+  }
+
+  function getItineraryPlan() {
+    return itineraryPlan;
+  }
+
+  function setItinerary(list, plan) {
+    itineraryCache = list;
+    itineraryPlan = plan;
   }
 
   // Favorito de pacote: chave "pacote:<destino>:<id>" (não colide com o slug dos destinos).
@@ -225,7 +265,7 @@
   }
 
   function updateNavCount() {
-    const count = readList(STORAGE.itinerary).length;
+    const count = getItinerary().length;
     document.querySelectorAll('[data-roteiro-count]').forEach(node => node.textContent = String(count));
   }
 
@@ -407,7 +447,7 @@
       renderDestinationPackages(root, d, available, budget);
       return;
     }
-    const planned = readList(STORAGE.itinerary).includes(slug);
+    const planned = getItinerary().includes(slug);
     const attractions = (d.passeios?.length ? d.passeios : d.atracoes || []);
     root.innerHTML = `
       <section class="detail-hero">
@@ -445,7 +485,7 @@
           </section>` : ''}
         </article>
         <aside class="detail-aside"><p class="eyebrow dark">GUARDE PARA SUA VIAGEM</p>
-          <h3>Não perca esse lugar de vista.</h3><p>Seu roteiro fica salvo no seu navegador.</p>
+          <h3>Não perca esse lugar de vista.</h3><p>Seu roteiro fica salvo na sua conta.</p>
           <a class="btn-dark full-width" href="destino.html?slug=${encodeURIComponent(slug)}&orcamento=20000">Ver planos ↗</a>
           <button class="btn-dark full-width" type="button" data-itinerary="${html(slug)}">${planned ? '✓ Remover do roteiro' : '+ Adicionar ao meu roteiro'}</button>
           <a class="btn-outline full-width" href="roteiro.html?destino=${encodeURIComponent(slug)}#transporte">Como chegar ↗</a>
@@ -1055,7 +1095,6 @@
     const button = event.target.closest('[data-favorite-package], [data-itinerary]');
     if (!button || !catalog.length) return;
     const isFavorite = button.hasAttribute('data-favorite-package'); // só pacotes podem ser favoritados
-    const key = STORAGE.itinerary;
     // "slug" = chave "pacote:<destino>:<id>" (favorito) ou slug do destino (roteiro)
     const slug = isFavorite ? button.dataset.favoritePackage : button.dataset.itinerary;
     if (isFavorite ? !isPackageKey(slug) : !catalog.some(d => d.slug === slug)) return;
@@ -1097,11 +1136,32 @@
       return;
     }
 
-    const current = readList(key);
-    const adding = !current.includes(slug);
-    if (!saveList(key, adding ? [...current, slug] : current.filter(v => v !== slug))) return;
-    notify(isFavorite ? (adding ? 'Salvo nos favoritos!' : 'Removido dos favoritos.') : (adding ? 'Adicionado ao roteiro!' : 'Removido do roteiro.'));
+    // Roteiro: salvo na conta. Visitante é levado ao login.
+    const session = await getAccountSession();
+    if (!session) {
+      const returnTo = `${location.pathname.split('/').pop() || 'index.html'}${location.search}${location.hash}`;
+      location.href = loginHref(returnTo);
+      return;
+    }
+    const previous = itineraryCache;
+    const previousPlan = itineraryPlan;
+    const adding = !previous.includes(slug);
+    const nextPos = Math.max(-1, ...previous.map(s => previousPlan[s]?.pos ?? -1)) + 1;
+    itineraryCache = adding ? [...previous, slug] : previous.filter(v => v !== slug);
+    itineraryPlan = { ...previousPlan };
+    if (adding) itineraryPlan[slug] = { pos: nextPos, day: 1, time: '', note: '' };
+    else delete itineraryPlan[slug];
     renderDynamic();
+    try {
+      await (adding ? salvarItemRoteiro({ destino_slug: slug, posicao: nextPos }) : removerItemRoteiro(slug));
+      notify(adding ? 'Adicionado ao roteiro!' : 'Removido do roteiro.');
+    } catch (error) {
+      console.error('Viagem no seu bolso: erro ao salvar o roteiro', error);
+      itineraryCache = previous;
+      itineraryPlan = previousPlan;
+      renderDynamic();
+      notify('Não foi possível salvar o roteiro: ' + (error.message || 'tente de novo.'), true);
+    }
   });
 
   async function init() {
@@ -1116,10 +1176,11 @@
       catalog = data.destinos; // Somente destinos aprovados e publicados pelo projeto.
       packages = Array.isArray(packageData.pacotes) ? packageData.pacotes : [];
       await loadFavorites();
+      await loadItinerary();
       await loadPlans();
       initializeListing();
-      window.MundoAbertoPlanejamento?.init(catalog, { html, formatPrice, detailUrl, mapUrl, hasCoords, notify, readList, saveList, STORAGE });
-      window.MundoAbertoTransporte?.init(catalog, { formatPrice, normalize, hasCoords, savedDestinations: readList(STORAGE.itinerary) });
+      window.MundoAbertoPlanejamento?.init(catalog, { html, formatPrice, detailUrl, mapUrl, hasCoords, notify, readList, saveList, STORAGE, getItinerary, getItineraryPlan, setItinerary });
+      window.MundoAbertoTransporte?.init(catalog, { formatPrice, normalize, hasCoords, savedDestinations: getItinerary() });
       window.MundoAbertoMapa?.init(catalog, { html, embedMap, mapUrl, hasCoords });
       initializeSlideshow(data.paisagens);
       renderDynamic();

@@ -1,7 +1,6 @@
-/* Planejador do visitante: dias, horários, notas, ordem e orçamento manual. */
+/* Planejador: dias, horários, notas e ordem (salvos na conta, Supabase) e orçamento manual (neste dispositivo). */
 (() => {
   'use strict';
-  const PLAN_KEY = 'mundoAberto.planejamento.v2';
   const BUDGET_KEY = 'mundoAberto.orcamento.v1';
   let helpers;
   let destinations = [];
@@ -27,10 +26,10 @@
     destinations = catalog;
     const root = document.getElementById('itinerary-list');
     if (!root) return;
-    const { html, readList, STORAGE, detailUrl, mapUrl, hasCoords, formatPrice } = helpers;
-    const chosen = readList(STORAGE.itinerary);
+    const { html, detailUrl, mapUrl, hasCoords, formatPrice } = helpers;
+    const chosen = helpers.getItinerary();
     const bySlug = new Map(destinations.map(d => [d.slug, d]));
-    const plan = loadObject(PLAN_KEY);
+    const plan = helpers.getItineraryPlan();
     const selected = chosen.map(slug => bySlug.get(slug)).filter(Boolean);
     const grouped = new Map();
     selected.forEach(d => {
@@ -90,22 +89,54 @@
     if (exportButton) exportButton.disabled = selected.length === 0;
   }
 
+  // Grava no Supabase as linhas dos slugs indicados (posicao, dia, horario, observacao).
+  async function persist(slugs) {
+    const chosen = helpers.getItinerary();
+    const plan = helpers.getItineraryPlan();
+    await Promise.all(slugs.map(slug => {
+      const p = plan[slug] || {};
+      return salvarItemRoteiro({
+        destino_slug: slug,
+        posicao: p.pos ?? chosen.indexOf(slug),
+        dia: dayOf(slug, plan),
+        horario: p.time || null,
+        observacao: p.note || null
+      });
+    }));
+  }
+
+  // Atualiza a tela na hora e desfaz se o Supabase falhar.
+  async function apply(nextList, nextPlan, changed, rerender) {
+    const previousList = helpers.getItinerary();
+    const previousPlan = helpers.getItineraryPlan();
+    helpers.setItinerary(nextList, nextPlan);
+    if (rerender) render();
+    try {
+      await persist(changed);
+    } catch (error) {
+      console.error('Viagem no seu bolso: erro ao salvar o roteiro', error);
+      helpers.setItinerary(previousList, previousPlan);
+      render();
+      helpers.notify('Não foi possível salvar o roteiro: ' + (error.message || 'tente de novo.'), true);
+    }
+  }
+
   function savePlanControl(node) {
     const slug = node.dataset.planDay || node.dataset.planTime || node.dataset.planNote;
-    if (!destinations.some(d => d.slug === slug)) return;
-    const plan = loadObject(PLAN_KEY);
-    const current = plan[slug] && typeof plan[slug] === 'object' ? plan[slug] : {};
+    const list = helpers.getItinerary();
+    if (!destinations.some(d => d.slug === slug) || !list.includes(slug)) return;
+    const plan = { ...helpers.getItineraryPlan() };
+    const current = { ...(plan[slug] || {}) };
     if (node.hasAttribute('data-plan-day')) current.day = Math.max(1, Math.min(14, Math.floor(Number(node.value) || 1)));
     if (node.hasAttribute('data-plan-time')) current.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(node.value) ? node.value : '';
     if (node.hasAttribute('data-plan-note')) current.note = node.value.trim().slice(0, 120);
     plan[slug] = current;
-    if (writeObject(PLAN_KEY, plan) && node.hasAttribute('data-plan-day')) render();
+    apply(list, plan, [slug], node.hasAttribute('data-plan-day'));
   }
 
   function move(slug, direction) {
-    const { readList, saveList, STORAGE } = helpers;
-    const chosen = readList(STORAGE.itinerary);
-    const plan = loadObject(PLAN_KEY);
+    const chosen = [...helpers.getItinerary()];
+    const plan = { ...helpers.getItineraryPlan() };
     const day = dayOf(slug, plan);
     const sameDay = chosen.filter(s => dayOf(s, plan) === day);
     const idx = sameDay.indexOf(slug);
@@ -114,13 +145,18 @@
     const other = sameDay[next];
     const a = chosen.indexOf(slug), b = chosen.indexOf(other);
     [chosen[a], chosen[b]] = [chosen[b], chosen[a]];
-    if (saveList(STORAGE.itinerary, chosen)) render();
+    // Renumera as posições pela nova ordem e salva só as que mudaram.
+    const changed = [];
+    chosen.forEach((s, i) => {
+      if (plan[s]?.pos !== i) { plan[s] = { ...plan[s], pos: i }; changed.push(s); }
+    });
+    apply(chosen, plan, changed, true);
   }
 
   function exportItinerary() {
     const bySlug = new Map(destinations.map(d => [d.slug, d]));
-    const plan = loadObject(PLAN_KEY);
-    const items = helpers.readList(helpers.STORAGE.itinerary).map(s => bySlug.get(s)).filter(Boolean);
+    const plan = helpers.getItineraryPlan();
+    const items = helpers.getItinerary().map(s => bySlug.get(s)).filter(Boolean);
     if (!items.length) return;
     const lines = ['VIAGEM NO SEU BOLSO — MEU ROTEIRO', 'Gerado em ' + new Date().toLocaleDateString('pt-BR'), ''];
     [...new Set(items.map(d => dayOf(d.slug, plan)))].sort((a,b) => a-b).forEach(day => {

@@ -498,3 +498,82 @@ async function buscarPlanosComprados() {
 
 supabaseClient.auth.onAuthStateChange((_event, session) => atualizarNavbar(session));
 verificarSessao();
+
+// Buscar um destino do roteiro
+
+async function buscarRoteiro() {
+    const { data: { user }, error: erroUsuario } =
+        await supabaseClient.auth.getUser();
+
+    if (erroUsuario) throw erroUsuario;
+    if (!user) throw new Error("Usuário não autenticado.");
+
+    const { data, error } = await supabaseClient
+        .from("roteiro_itens")
+        .select("destino_slug, posicao, dia, horario, observacao")
+        .eq("user_id", user.id)
+        .order("posicao", { ascending: true });
+
+    if (error) throw error;
+    return data;
+}
+
+async function salvarItemRoteiro(item) {
+    const { data: { user }, error: erroUsuario } =
+        await supabaseClient.auth.getUser();
+
+    if (erroUsuario) throw erroUsuario;
+    if (!user) throw new Error("Usuário não autenticado.");
+
+    const { error } = await supabaseClient
+        .from("roteiro_itens")
+        .upsert(
+            {
+                user_id: user.id,
+                ...item
+            },
+            {
+                onConflict: "user_id,destino_slug",
+            }
+        );
+
+    if (error) throw error;
+}
+
+async function removerItemRoteiro(slug) {
+    const { data: { user }, error: erroUsuario } =
+        await supabaseClient.auth.getUser();
+
+    if (erroUsuario) throw erroUsuario;
+    if (!user) throw new Error("Usuário não autenticado.");
+
+    const { error } = await supabaseClient
+        .from("roteiro_itens")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("destino_slug", slug);
+
+    if (error) throw error;
+}
+async function carregarItemRoteiro() {
+    try {
+        // Linhas do Supabase: { destino_slug, posicao, dia, horario, observacao }
+        const itens = await buscarRoteiro();
+
+        // Catálogo de destinos
+        const resposta = await fetch("static/json/dados.json");
+        if (!resposta.ok) throw new Error(`Falha ao carregar dados.json (${resposta.status})`);
+        const dados = await resposta.json();
+
+        // Junta cada item salvo com o destino correspondente, mantendo a ordem
+        return itens
+            .map(item => {
+                const destino = dados.destinos.find(d => d.slug === item.destino_slug);
+                return destino ? { ...destino, ...item } : null;
+            })
+            .filter(Boolean);
+    } catch (erro) {
+        console.error("Erro ao carregar o roteiro:", erro);
+        return [];
+    }
+}
