@@ -1887,3 +1887,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .package-card:hover { transform: translateY(-3px); box-shadow: 0 15px 36px #142b1a16; }
 @media(prefers-reduced-motion:reduce) { .package-card:hover { transform: none; } }
+
+#package-comparison {
+    position:fixed;
+    right: 20px;
+    top: 90px;
+    width: min(600px, 45vw);
+    max-height: 80vh;
+    overflow: auto;
+    background: white;
+    padding: 20px;
+    border-radius: 15px;
+    box-shadow: 0 4px 20px #00000030;
+    z-index: 1000;
+}
+
+@media (max-width: 768px) {
+    #package-comparison {
+        position: static;
+        width: 100%;
+    }
+}
