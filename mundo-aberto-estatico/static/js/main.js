@@ -332,8 +332,8 @@
     const packageBudget = c.budget ? parseBudget(c.budget.value) : null;
     const filtered = catalog.filter(d => {
       if (grid.hasAttribute('data-favorites-only') && !favorites.includes(d.slug)) return false;
-      if (packageBudget !== null) return packages.some(p => p.destino === d.slug && p.preco <= packageBudget);
       if (!matchesSearch(d, terms)) return false;
+      if (packageBudget !== null) return packages.some(p => p.destino === d.slug && p.preco <= packageBudget);
       if (c.country?.value && d.pais !== c.country.value) return false;
       if (c.category?.value && d.categoria !== c.category.value) return false;
       if (Number(d.nota || 0) < min || Number(d.nota || 0) > max) return false;
@@ -530,6 +530,8 @@
 
   function renderPackageComparison(target, selected) {
     if (!target) return;
+    target.style.display = selected.length === 0 ? 'none' : 'block';
+    target.hidden = selected.length === 0;
     if (selected.length < 2) {
       target.innerHTML = '<div class="comparison-hint"><strong>Compare até 3 opções</strong><span>Marque “Comparar pacote” em duas ou três opções, inclusive em destinos diferentes, para ver as diferenças lado a lado.</span></div>';
       return;
