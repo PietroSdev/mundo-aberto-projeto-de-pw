@@ -200,6 +200,8 @@
   }
   function syncPackageComparison(root) {
     const selected = selectedComparisonPackages();
+    const packageSection = root.querySelector('.package-section');
+    if (packageSection) packageSection.classList.toggle('is-comparing', selected.length >= 2);
     root.querySelectorAll('[data-compare-package]').forEach(input => {
       input.checked = comparisonSelection.includes(input.value);
       input.disabled = comparisonSelection.length >= 3 && !input.checked;
