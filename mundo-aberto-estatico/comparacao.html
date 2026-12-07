@@ -72,29 +72,24 @@
             </span>
             <input id="search" name="q" placeholder="Ex.: lugares bonitos, históricos, natureza...">
           </label>
-          <select id="country" aria-label="Filtrar por país">
+          <label class="filter-select-field"><span>País</span><select id="country" aria-label="Filtrar por país">
             <option value="">
               Todos os países
             </option>
-          </select>
-          <select id="category" aria-label="Tipo de experiência">
+          </select></label>
+          <label class="filter-select-field"><span>Experiência</span><select id="category" aria-label="Tipo de experiência">
             <option value="">
               Todos os tipos
             </option>
-          </select>
-          <label class="rating-field">
-            <span>Preço máximo</span>
-            <input id="price-max" type="number" min="0" step="0.01" placeholder="Valor">
-            <small>Selecione também a moeda</small>
-          </label>
-          <select id="price-currency" aria-label="Moeda do preço">
+          </select></label>
+          <label class="filter-select-field"><span>Moeda dos passeios</span><select id="price-currency" aria-label="Moeda do preço">
             <option value="">Qualquer moeda</option>
-          </select>
-          <select id="price-sort" aria-label="Ordenar por preço">
+          </select></label>
+          <label class="filter-select-field"><span>Ordenar preço</span><select id="price-sort" aria-label="Ordenar por preço">
             <option value="">Ordenar por relevância</option>
             <option value="menor">Menor preço primeiro</option>
             <option value="maior">Maior preço primeiro</option>
-          </select>
+          </select></label>
           <label class="rating-field">
             <span>
               Nota mín.

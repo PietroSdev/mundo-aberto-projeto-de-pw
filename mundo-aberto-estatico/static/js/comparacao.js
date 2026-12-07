@@ -31,7 +31,6 @@
     category: document.getElementById('category'),
     minRating: document.getElementById('rating-min'),
     maxRating: document.getElementById('rating-max'),
-    maxPrice: document.getElementById('price-max'),
     priceCurrency: document.getElementById('price-currency'),
     sortPrice: document.getElementById('price-sort'),
   };
@@ -140,7 +139,6 @@
     const words = normalizeText(controls.search?.value || '').trim().split(/\s+/).filter(Boolean);
     const minimum = controls.minRating?.value === '' ? 0 : Number(controls.minRating?.value || 0);
     const maximum = controls.maxRating?.value === '' ? 5 : Number(controls.maxRating?.value || 5);
-    const maxPrice = controls.maxPrice?.value;
     const currency = controls.priceCurrency?.value;
 
     const results = destinations.filter((destination) => {
@@ -151,11 +149,7 @@
       const rating = Number(destination.nota || 0);
       if (rating < minimum || rating > maximum) return false;
 
-      if (maxPrice !== '' && maxPrice != null) {
-        if (!currency) return false;
-        if (!destination.moeda || destination.moeda !== currency || destination.preco_passeio == null) return false;
-        if (Number(destination.preco_passeio) > Number(maxPrice)) return false;
-      }
+      if (currency && destination.moeda !== currency) return false;
       return true;
     });
 
@@ -391,7 +385,6 @@
       if (controls.category) controls.category.value = parameters.get('categoria') || '';
       if (controls.minRating) controls.minRating.value = parameters.get('notaMin') || '';
       if (controls.maxRating) controls.maxRating.value = parameters.get('notaMax') || '';
-      if (controls.maxPrice) controls.maxPrice.value = parameters.get('precoMax') || '';
       if (controls.priceCurrency) controls.priceCurrency.value = parameters.get('moeda') || '';
 
       bindControls();

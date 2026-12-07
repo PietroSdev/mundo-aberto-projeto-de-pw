@@ -330,7 +330,6 @@
     const terms = normalize(c.search?.value).trim().split(/\s+/).filter(Boolean);
     const min = c.minRating?.value ? Number(c.minRating.value) : 0;
     const max = c.maxRating?.value ? Number(c.maxRating.value) : 5;
-    const maxPrice = c.maxPrice?.value === '' || !c.maxPrice ? null : Number(c.maxPrice.value);
     const packageBudget = c.budget ? parseBudget(c.budget.value) : null;
     const filtered = catalog.filter(d => {
       if (grid.hasAttribute('data-favorites-only') && !favorites.includes(d.slug)) return false;
@@ -339,10 +338,7 @@
       if (c.country?.value && d.pais !== c.country.value) return false;
       if (c.category?.value && d.categoria !== c.category.value) return false;
       if (Number(d.nota || 0) < min || Number(d.nota || 0) > max) return false;
-      if (maxPrice !== null) {
-        if (!c.priceCurrency?.value || d.moeda !== c.priceCurrency.value || d.preco_passeio == null) return false;
-        if (Number(d.preco_passeio) > maxPrice) return false;
-      }
+      if (c.priceCurrency?.value && d.moeda !== c.priceCurrency.value) return false;
       return true;
     });
     if (c.sortPrice?.value === 'menor') filtered.sort((a, b) => (a.preco_passeio ?? Infinity) - (b.preco_passeio ?? Infinity));
@@ -359,7 +355,7 @@
     const params = new URLSearchParams(location.search);
     const elements = {
       search: 'search', country: 'country', category: 'category',
-      minRating: 'rating-min', maxRating: 'rating-max', maxPrice: 'price-max',
+      minRating: 'rating-min', maxRating: 'rating-max',
       priceCurrency: 'price-currency', sortPrice: 'price-sort'
     };
     listingControls = Object.fromEntries(Object.entries(elements).map(([key, id]) => [key, document.getElementById(id)]));
@@ -373,14 +369,18 @@
       if (description) description.textContent = 'Escolha um destino para ver pacotes disponíveis nessa faixa de preço por pessoa.';
       const disclaimer = document.querySelector('.rating-disclaimer');
       if (disclaimer) disclaimer.textContent = 'Pacotes e preços fictícios para demonstração. Não são ofertas ou reservas reais.';
-      ['country','category','price-max','price-currency','price-sort','rating-min','rating-max'].forEach(id => {
+      ['country','category','price-currency','price-sort','rating-min','rating-max'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) { if (el.tagName === 'SELECT') el.hidden = true; else if (el.closest('label')) el.closest('label').hidden = true; }
+        if (el) {
+          const field = el.closest('.filter-select-field') || el.closest('label');
+          if (field) field.hidden = true;
+          else el.hidden = true;
+        }
       });
     }
     if (c.search) c.search.value = params.get('q') || '';
     if (c.budget?.value) { const amount = parseBudget(c.budget.value); c.budget.value = amount === null ? '' : formatPrice(amount, 'BRL'); }
-    for (const [key, param] of [['search', 'q'], ['minRating', 'notaMin'], ['maxRating', 'notaMax'], ['maxPrice', 'precoMax']]) {
+    for (const [key, param] of [['search', 'q'], ['minRating', 'notaMin'], ['maxRating', 'notaMax']]) {
       if (c[key]) c[key].value = params.get(param) || '';
     }
     for (const [control, field, param] of [[c.country, 'pais', 'pais'], [c.category, 'categoria', 'categoria'], [c.priceCurrency, 'moeda', 'moeda']]) {
@@ -391,9 +391,8 @@
     }
     const knownPrices = catalog.some(d => d.preco_passeio != null);
     if (!knownPrices) {
-      if (c.maxPrice) c.maxPrice.closest('label').hidden = true;
-      if (c.priceCurrency) c.priceCurrency.hidden = true;
-      if (c.sortPrice) c.sortPrice.hidden = true;
+      if (c.priceCurrency) c.priceCurrency.closest('.filter-select-field').hidden = true;
+      if (c.sortPrice) c.sortPrice.closest('.filter-select-field').hidden = true;
       const disclaimer = document.querySelector('.rating-disclaimer');
       if (disclaimer) disclaimer.textContent = 'Valores de ingresso ainda não confirmados. Os filtros de preço ficarão disponíveis quando houver preços verificados; não mostramos preços inventados.';
     }
