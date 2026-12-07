@@ -204,6 +204,8 @@
       input.checked = comparisonSelection.includes(input.value);
       input.disabled = comparisonSelection.length >= 3 && !input.checked;
     });
+    const comparisonLink = root.querySelector('#package-comparison-jump');
+    if (comparisonLink) comparisonLink.hidden = selected.length < 2;
     renderPackageComparison(root.querySelector('#package-comparison'), selected);
   }
   function formatBudgetInput(input) {
@@ -504,7 +506,7 @@
     const cards = available.map(cardFor).join('');
     const nearby = packages.filter(pack => pack.destino === d.slug && Number(pack.preco) > budget).sort((a,b) => a.preco - b.preco).slice(0, 3);
     const nearCards = nearby.map(cardFor).join('');
-    root.innerHTML = `<section class="detail-hero"><img src="${html(d.imagem)}" alt="Paisagem de ${html(d.nome)}"><div class="detail-shade"></div><div class="detail-hero-content"><a class="back-link" href="${back}">← Destinos no meu orçamento</a><p class="eyebrow"><span></span>PACOTES DEMONSTRATIVOS · ${html(d.pais.toUpperCase())}</p><h1>${html(d.nome)}</h1><p>Opções por pessoa até ${html(formatPrice(budget, 'BRL'))}. Compare o que está incluído em cada viagem.</p></div></section><section class="section package-section"><div class="section-heading"><div><p class="eyebrow dark">SUA PRÓXIMA VIAGEM</p><h2>${available.length ? 'Pacotes disponíveis' : 'Nenhum pacote nesta faixa'}</h2></div><span class="package-disclaimer">Valores fictícios para demonstração</span></div>${available.length ? `<div class="package-grid">${cards}</div>` : '<p class="package-empty">Nenhum pacote está dentro desse limite. Veja opções próximas abaixo.</p>'}<div class="near-budget-section"><p class="eyebrow dark">ALTERNATIVAS PRÓXIMAS</p><h2>Outras opções perto do seu orçamento</h2><p>Estas opções custam um pouco mais que o limite que você informou.</p>${nearby.length ? `<div class="package-grid">${nearCards}</div>` : '<p class="package-empty">Não há outros pacotes cadastrados para este destino.</p>'}</div><div id="package-comparison" class="package-comparison"></div></section>`;
+    root.innerHTML = `<section class="detail-hero"><img src="${html(d.imagem)}" alt="Paisagem de ${html(d.nome)}"><div class="detail-shade"></div><div class="detail-hero-content"><a class="back-link" href="${back}">← Destinos no meu orçamento</a><p class="eyebrow"><span></span>PACOTES DEMONSTRATIVOS · ${html(d.pais.toUpperCase())}</p><h1>${html(d.nome)}</h1><p>Opções por pessoa até ${html(formatPrice(budget, 'BRL'))}. Compare o que está incluído em cada viagem.</p></div></section><section class="section package-section"><div class="section-heading" id="package-cards"><div><p class="eyebrow dark">SUA PRÓXIMA VIAGEM</p><h2>${available.length ? 'Pacotes disponíveis' : 'Nenhum pacote nesta faixa'}</h2></div><span class="package-disclaimer">Valores fictícios para demonstração</span></div><a class="package-comparison-jump" id="package-comparison-jump" href="#package-comparison" hidden>Ver comparação selecionada ↓</a>${available.length ? `<div class="package-grid">${cards}</div>` : '<p class="package-empty">Nenhum pacote está dentro desse limite. Veja opções próximas abaixo.</p>'}<div class="near-budget-section"><p class="eyebrow dark">ALTERNATIVAS PRÓXIMAS</p><h2>Outras opções perto do seu orçamento</h2><p>Estas opções custam um pouco mais que o limite que você informou.</p>${nearby.length ? `<div class="package-grid">${nearCards}</div>` : '<p class="package-empty">Não há outros pacotes cadastrados para este destino.</p>'}</div><div id="package-comparison" class="package-comparison"></div></section>`;
     const comparisonRoot = root.querySelector('#package-comparison');
     syncPackageComparison(root);
     if (comparisonRoot && !root.dataset.compareHandlerBound) {
@@ -517,6 +519,9 @@
           : comparisonSelection.filter(id => id !== checkbox.value);
         saveList(STORAGE.comparisonPackages, comparisonSelection);
         syncPackageComparison(root);
+        if (checkbox.checked && comparisonSelection.length >= 2 && window.matchMedia('(max-width: 768px)').matches) {
+          comparisonRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       });
       root.addEventListener('click', event => {
         const remove = event.target.closest('[data-remove-compare]');
@@ -533,7 +538,7 @@
     target.style.display = selected.length === 0 ? 'none' : 'block';
     target.hidden = selected.length === 0;
     if (selected.length < 2) {
-      target.innerHTML = '<div class="comparison-hint"><strong>Compare até 3 opções</strong><span>Marque “Comparar pacote” em duas ou três opções, inclusive em destinos diferentes, para ver as diferenças lado a lado.</span></div>';
+      target.innerHTML = '<div class="comparison-hint"><strong>Compare até 3 opções</strong><span>Marque “Comparar pacote” em duas ou três opções, inclusive em destinos diferentes, para ver as diferenças lado a lado.</span><a class="comparison-back-link" href="#package-cards">Voltar aos pacotes ↑</a></div>';
       return;
     }
     const rows = [
@@ -544,7 +549,8 @@
       ['Atividades', p => (p.atividades || []).join(' · ')], ['Taxas incluídas', p => (p.taxas || []).join(' · ')],
       ['Não incluído', p => (p.nao_inclui || []).join(' · ')]
     ];
-    target.innerHTML = `<div class="comparison-heading"><div><p class="eyebrow dark">ESCOLHA COM CLAREZA</p><h2>Comparação de pacotes</h2></div><span>${selected.length} opções selecionadas</span></div><div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>O que comparar</th>${selected.map(pack => `<th>${html(pack.nome)}<small class="compare-destination-name">${html(catalog.find(d => d.slug === pack.destino)?.nome || '')}</small><button type="button" class="compare-remove-button" data-remove-compare="${html(packageKey(pack))}">Remover ×</button></th>`).join('')}</tr></thead><tbody>${rows.map(([label, value]) => `<tr><th scope="row">${html(label)}</th>${selected.map(pack => `<td>${html(value(pack))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="package-disclaimer">Valores e condições são exemplos fictícios. Confira os detalhes de cada pacote antes de montar seu plano.</p>`;
+    const mobileCards = selected.map(pack => `<article class="comparison-mobile-card"><div class="comparison-mobile-title"><div><h3>${html(pack.nome)}</h3><small>${html(catalog.find(d => d.slug === pack.destino)?.nome || '')}</small></div><button type="button" class="compare-remove-button" data-remove-compare="${html(packageKey(pack))}">Remover ×</button></div><dl>${rows.map(([label, value]) => `<div><dt>${html(label)}</dt><dd>${html(value(pack))}</dd></div>`).join('')}</dl></article>`).join('');
+    target.innerHTML = `<div class="comparison-heading"><div><p class="eyebrow dark">ESCOLHA COM CLAREZA</p><h2>Comparação de pacotes</h2></div><span>${selected.length} opções selecionadas</span><a class="comparison-back-link" href="#package-cards">Voltar aos pacotes ↑</a></div><div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>O que comparar</th>${selected.map(pack => `<th>${html(pack.nome)}<small class="compare-destination-name">${html(catalog.find(d => d.slug === pack.destino)?.nome || '')}</small><button type="button" class="compare-remove-button" data-remove-compare="${html(packageKey(pack))}">Remover ×</button></th>`).join('')}</tr></thead><tbody>${rows.map(([label, value]) => `<tr><th scope="row">${html(label)}</th>${selected.map(pack => `<td>${html(value(pack))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="comparison-mobile">${mobileCards}</div><p class="package-disclaimer">Valores e condições são exemplos fictícios. Confira os detalhes de cada pacote antes de montar seu plano.</p>`;
   }
 
   function renderPackageDetail(root, d, pack, budget) {

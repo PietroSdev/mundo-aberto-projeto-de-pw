@@ -1888,6 +1888,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .package-card:hover { transform: translateY(-3px); box-shadow: 0 15px 36px #142b1a16; }
 @media(prefers-reduced-motion:reduce) { .package-card:hover { transform: none; } }
 
+.package-comparison-jump { display: none; }
+.comparison-back-link { display: none; }
+.comparison-mobile { display: none; }
+
 #package-comparison {
     position:fixed;
     right: 20px;
@@ -1906,5 +1910,130 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     #package-comparison {
         position: static;
         width: 100%;
+        max-height: none;
+        overflow: visible;
+        margin-top: 24px;
+        padding: 16px;
+        scroll-margin-top: 18px;
+    }
+
+    .package-comparison-jump:not([hidden]) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 46px;
+        margin: 0 0 18px;
+        padding: 10px 14px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #eaf2ed;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 800;
+        text-decoration: none;
+    }
+
+    .package-comparison-jump[hidden] {
+        display: none;
+    }
+
+    .comparison-heading {
+        display: grid;
+        align-items: start;
+        gap: 8px;
+        margin: 8px 0 16px;
+    }
+
+    .comparison-heading h2 {
+        font-size: 23px;
+    }
+
+    .comparison-back-link {
+        display: inline-flex;
+        width: fit-content;
+        min-height: 40px;
+        align-items: center;
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fffefa;
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 700;
+        text-decoration: none;
+    }
+
+    .comparison-mobile {
+        display: grid;
+        gap: 12px;
+    }
+
+    .comparison-scroll {
+        display: none;
+    }
+
+    .comparison-mobile-card {
+        min-width: 0;
+        padding: 15px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fffefa;
+    }
+
+    .comparison-mobile-title {
+        display: flex;
+        align-items: start;
+        justify-content: space-between;
+        gap: 10px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .comparison-mobile-title h3 {
+        margin: 0 0 3px;
+        font: 800 16px/1.3 Manrope,sans-serif;
+    }
+
+    .comparison-mobile-title small {
+        color: var(--muted);
+        font-size: 11px;
+    }
+
+    .comparison-mobile-card dl {
+        display: grid;
+        gap: 0;
+        margin: 0;
+    }
+
+    .comparison-mobile-card dl > div {
+        display: grid;
+        grid-template-columns: minmax(95px, .7fr) minmax(0, 1.3fr);
+        gap: 10px;
+        padding: 10px 0;
+        border-bottom: 1px solid #e9ede9;
+    }
+
+    .comparison-mobile-card dl > div:last-child {
+        border-bottom: 0;
+    }
+
+    .comparison-mobile-card dt {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .comparison-mobile-card dd {
+        margin: 0;
+        color: var(--ink);
+        font-size: 12px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
+    .comparison-mobile-card .compare-remove-button {
+        flex: 0 0 auto;
+        margin: 0;
     }
 }
