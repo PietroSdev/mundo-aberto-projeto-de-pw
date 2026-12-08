@@ -97,13 +97,13 @@ function abrirDialogDesativacao() {
         try {
             const { data: { user }, error: sessionError } = await supabaseClient.auth.getUser();
             if (sessionError || !user) throw new Error('Entre novamente antes de continuar.');
-            const { error } = await supabaseClient.functions.invoke('deactivate-account', { body: { confirm: 'DESATIVAR' } });
+            const { error } = await supabaseClient.rpc('deactivate_account');
             if (error) throw error;
             try {
                 const plans = JSON.parse(localStorage.getItem('mundoAberto.pacotesSalvos') || '[]');
                 localStorage.setItem('mundoAberto.pacotesSalvos', JSON.stringify(Array.isArray(plans) ? plans.filter(plan => plan.accountId !== user.id) : []));
             } catch { /* A conta foi encerrada; armazenamento local indisponível não desfaz isso. */ }
-            try { await supabaseClient.auth.signOut({ scope: 'global' }); } catch { /* Conta já encerrada no servidor. */ }
+            try { await supabaseClient.auth.signOut({ scope: 'local' }); } catch { /* conta já encerrada */ }
             window.location.href = 'login.html?conta=desativada';
         } catch (error) {
             dialog.querySelector('.account-deactivate-message').textContent = error.message || 'Não foi possível desativar agora. Confira se a função está publicada no Supabase.';
