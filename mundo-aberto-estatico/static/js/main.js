@@ -336,15 +336,21 @@
     const filtered = catalog.filter(d => {
       if (grid.hasAttribute('data-favorites-only') && !favorites.includes(d.slug)) return false;
       if (!matchesSearch(d, terms)) return false;
-      if (packageBudget !== null) return packages.some(p => p.destino === d.slug && p.preco <= packageBudget);
       if (c.country?.value && d.pais !== c.country.value) return false;
       if (c.category?.value && d.categoria !== c.category.value) return false;
       if (Number(d.nota || 0) < min || Number(d.nota || 0) > max) return false;
-      if (c.priceCurrency?.value && d.moeda !== c.priceCurrency.value) return false;
+      if (packageBudget !== null && !packages.some(p => p.destino === d.slug && Number(p.preco) <= packageBudget)) return false;
       return true;
     });
-    if (c.sortPrice?.value === 'menor') filtered.sort((a, b) => (a.preco_passeio ?? Infinity) - (b.preco_passeio ?? Infinity));
-    if (c.sortPrice?.value === 'maior') filtered.sort((a, b) => (b.preco_passeio ?? -Infinity) - (a.preco_passeio ?? -Infinity));
+    const priceForSort = destination => {
+      if (packageBudget === null) return destination.preco_passeio ?? Infinity;
+      const availablePrices = packages
+        .filter(p => p.destino === destination.slug && Number(p.preco) <= packageBudget)
+        .map(p => Number(p.preco));
+      return availablePrices.length ? Math.min(...availablePrices) : Infinity;
+    };
+    if (c.sortPrice?.value === 'menor') filtered.sort((a, b) => priceForSort(a) - priceForSort(b));
+    if (c.sortPrice?.value === 'maior') filtered.sort((a, b) => priceForSort(b) - priceForSort(a));
     renderCards(grid, filtered, favorites, packageBudget);
     const label = document.getElementById('results-count');
     if (label) label.textContent = packageBudget !== null ? `${filtered.length} ${filtered.length === 1 ? 'destino com pacote' : 'destinos com pacotes'} até ${formatPrice(packageBudget, 'BRL')} por pessoa` : `${filtered.length} ${filtered.length === 1 ? 'destino encontrado' : 'destinos encontrados'}`;
@@ -357,8 +363,7 @@
     const params = new URLSearchParams(location.search);
     const elements = {
       search: 'search', country: 'country', category: 'category',
-      minRating: 'rating-min', maxRating: 'rating-max',
-      priceCurrency: 'price-currency', sortPrice: 'price-sort'
+      minRating: 'rating-min', maxRating: 'rating-max', sortPrice: 'price-sort'
     };
     listingControls = Object.fromEntries(Object.entries(elements).map(([key, id]) => [key, document.getElementById(id)]));
     const c = listingControls;
@@ -368,24 +373,16 @@
       const heading = document.querySelector('.page-banner h1');
       const description = document.querySelector('.page-banner>p:last-child');
       if (heading) heading.textContent = 'Pacotes que cabem no seu orçamento.';
-      if (description) description.textContent = 'Escolha um destino para ver pacotes disponíveis nessa faixa de preço por pessoa.';
+      if (description) description.textContent = 'Combine o orçamento com país, experiência e nota para encontrar os pacotes certos.';
       const disclaimer = document.querySelector('.rating-disclaimer');
       if (disclaimer) disclaimer.textContent = 'Pacotes e preços fictícios para demonstração. Não são ofertas ou reservas reais.';
-      ['country','category','price-currency','price-sort','rating-min','rating-max'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) {
-          const field = el.closest('.filter-select-field') || el.closest('label');
-          if (field) field.hidden = true;
-          else el.hidden = true;
-        }
-      });
     }
     if (c.search) c.search.value = params.get('q') || '';
     if (c.budget?.value) { const amount = parseBudget(c.budget.value); c.budget.value = amount === null ? '' : formatPrice(amount, 'BRL'); }
     for (const [key, param] of [['search', 'q'], ['minRating', 'notaMin'], ['maxRating', 'notaMax']]) {
       if (c[key]) c[key].value = params.get(param) || '';
     }
-    for (const [control, field, param] of [[c.country, 'pais', 'pais'], [c.category, 'categoria', 'categoria'], [c.priceCurrency, 'moeda', 'moeda']]) {
+    for (const [control, field, param] of [[c.country, 'pais', 'pais'], [c.category, 'categoria', 'categoria']]) {
       if (!control) continue;
       [...new Set(catalog.map(item => item[field]).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'pt-BR'))
         .forEach(value => control.add(new Option(value, value)));
@@ -393,10 +390,9 @@
     }
     const knownPrices = catalog.some(d => d.preco_passeio != null);
     if (!knownPrices) {
-      if (c.priceCurrency) c.priceCurrency.closest('.filter-select-field').hidden = true;
       if (c.sortPrice) c.sortPrice.closest('.filter-select-field').hidden = true;
       const disclaimer = document.querySelector('.rating-disclaimer');
-      if (disclaimer) disclaimer.textContent = 'Valores de ingresso ainda não confirmados. Os filtros de preço ficarão disponíveis quando houver preços verificados; não mostramos preços inventados.';
+      if (disclaimer && !params.has('orcamento')) disclaimer.textContent = 'Valores de ingresso ainda não confirmados. A ordenação por preço ficará disponível quando houver preços verificados; não mostramos preços inventados.';
     }
     Object.values(c).filter(Boolean).forEach(control => {
       control.addEventListener(control.tagName === 'INPUT' ? 'input' : 'change', renderListing);

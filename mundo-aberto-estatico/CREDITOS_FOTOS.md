@@ -1,6 +1,6 @@
 # Créditos das fotos
 
-As fotos abaixo foram obtidas no Wikimedia Commons e distribuídas em WebP neste projeto. Foram redimensionadas e convertidas. Cada foto segue a licença indicada na tabela.
+As fotos da tabela foram obtidas no Wikimedia Commons ou na Unsplash e estão distribuídas conforme a licença indicada. As fotos locais em WebP foram redimensionadas e convertidas.
 
 | Destino | Autoria | Licença | Foto original |
 | --- | --- | --- | --- |
@@ -16,3 +16,4 @@ As fotos abaixo foram obtidas no Wikimedia Commons e distribuídas em WebP neste
 | Tóquio | Morio | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Skyscrapers_of_Shinjuku_2009_January.jpg) |
 | Sydney | Benh LIEU SONG (Flickr) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Sydney_Opera_House_and_Harbour_Bridge_Dusk_(2)_2019-06-21.jpg) |
 | Barcelona | Bernard Gagnon | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Sagrada_Familia_01.jpg) |
+| Parque Nacional Banff | Rui Wang (@givpas) | [Licença Unsplash](https://unsplash.com/license) | [Unsplash](https://unsplash.com/photos/a-lake-surrounded-by-mountains-under-a-cloudy-sky-rpZXiEkPxAo) |

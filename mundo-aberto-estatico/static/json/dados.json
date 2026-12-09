@@ -277,7 +277,7 @@
     {
       "id": 11, "slug": "banff", "nome": "Parque Nacional Banff", "cidade": "Alberta",
       "pais": "Canadá", "continente": "América do Norte", "categoria": "Praias e natureza", "emoji": "🇨🇦",
-      "imagem": "https://images.unsplash.com/photo-1503614472-8c93d56cd4b0?auto=format&fit=crop&w=1100&q=85",
+      "imagem": "static/img/destinos/banff.webp",
       "resumo": "Lagos glaciais e trilhas em meio às Montanhas Rochosas. Preços fictícios.",
       "descricao": "Banff é conhecido por seus lagos de cor intensa e trilhas alpinas. Consulte avisos do parque, regras para vida selvagem e condições sazonais antes de sair para explorar.",
       "atracoes": ["Lake Louise","Moraine Lake","Banff Gondola","Johnston Canyon","Peyto Lake","Bow Falls"],

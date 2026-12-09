@@ -31,7 +31,6 @@
     category: document.getElementById('category'),
     minRating: document.getElementById('rating-min'),
     maxRating: document.getElementById('rating-max'),
-    priceCurrency: document.getElementById('price-currency'),
     sortPrice: document.getElementById('price-sort'),
   };
 
@@ -139,8 +138,6 @@
     const words = normalizeText(controls.search?.value || '').trim().split(/\s+/).filter(Boolean);
     const minimum = controls.minRating?.value === '' ? 0 : Number(controls.minRating?.value || 0);
     const maximum = controls.maxRating?.value === '' ? 5 : Number(controls.maxRating?.value || 5);
-    const currency = controls.priceCurrency?.value;
-
     const results = destinations.filter((destination) => {
       if (!matchesSearch(destination, words)) return false;
       if (controls.country?.value && destination.pais !== controls.country.value) return false;
@@ -149,7 +146,6 @@
       const rating = Number(destination.nota || 0);
       if (rating < minimum || rating > maximum) return false;
 
-      if (currency && destination.moeda !== currency) return false;
       return true;
     });
 
@@ -376,8 +372,6 @@
 
       fillSelect(controls.country, destinations.map((item) => item.pais));
       fillSelect(controls.category, destinations.map((item) => item.categoria));
-      fillSelect(controls.priceCurrency, destinations.map((item) => item.moeda));
-
       // Permite abrir uma busca por endereço, por exemplo ?q=Paris.
       const parameters = new URLSearchParams(location.search);
       if (controls.search) controls.search.value = parameters.get('q') || '';
@@ -385,8 +379,6 @@
       if (controls.category) controls.category.value = parameters.get('categoria') || '';
       if (controls.minRating) controls.minRating.value = parameters.get('notaMin') || '';
       if (controls.maxRating) controls.maxRating.value = parameters.get('notaMax') || '';
-      if (controls.priceCurrency) controls.priceCurrency.value = parameters.get('moeda') || '';
-
       bindControls();
       renderResults();
       renderCompare();
